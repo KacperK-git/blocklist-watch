@@ -1,0 +1,1282 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+  - uuid: 8492b6d2d9ab40a9be3dad95b747207c
+    name: Templates/Blocklist Watch
+  templates:
+  - uuid: 74fe4fe76ff7426686fefe1b472b092e
+    template: Blocklist Watch by Zabbix agent
+    name: Blocklist Watch by Zabbix agent
+    description: Monitor blocklist-watch hybrid nftables firewall using health collector metrics schema 2. Designed for passive
+      Zabbix Agent 2 on the VPS. No additional polling scripts, Docker changes or elevated agent permissions.
+    groups:
+    - name: Templates/Blocklist Watch
+    items:
+    - uuid: f09eb5df1ff549c896a935d1443bcd54
+      name: 'Blocklist Watch: Raw JSON'
+      type: ZABBIX_PASSIVE
+      key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      delay: 1m
+      history: 1d
+      trends: '0'
+      value_type: TEXT
+      description: Read-only metrics file written atomically by the host health collector every 15 minutes. No agent sudo
+        or custom UserParameter required.
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: raw
+    - uuid: ad592ca213a44c72afcccd840b83fbf3
+      name: 'Blocklist Watch: Health'
+      type: DEPENDENT
+      key: blocklist.health
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      valuemap:
+        name: Blocklist Watch Health
+      description: Extract $.health from health collector schema version 2. Unknown values are discarded, not replaced with
+        zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.health
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: health
+      triggers:
+      - uuid: 922c9835893146ad94254494e08fe3b0
+        name: 'Blocklist Watch: Firewall missing'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.health)=4
+        priority: DISASTER
+        description: Managed nftables table is absent.
+        tags:
+        - tag: scope
+          value: availability
+        - tag: component
+          value: blocklist
+      - uuid: 0fc8ef248c824b149c4c19ecf1562146
+        name: 'Blocklist Watch: Firewall out of sync'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.health)=3
+        priority: HIGH
+        description: Cached coverage or rule structure differs from live firewall.
+        tags:
+        - tag: scope
+          value: availability
+        - tag: component
+          value: blocklist
+      - uuid: 9af40dd6440048cd9f83e0edab865ace
+        name: 'Blocklist Watch: Inspection failed'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.health)=5
+        priority: HIGH
+        description: Health collector could not inspect the firewall.
+        tags:
+        - tag: scope
+          value: availability
+        - tag: component
+          value: blocklist
+    - uuid: 8ce7656bae73463e853a5d21886b0e47
+      name: 'Blocklist Watch: Firewall present'
+      type: DEPENDENT
+      key: blocklist.kernel.present
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      valuemap:
+        name: Blocklist Watch Boolean
+      description: Extract $.kernel.table_present from health collector schema version 2. Unknown values are discarded, not
+        replaced with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.kernel.table_present
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: health
+    - uuid: b915780131094bdf8ed72fff1fdd566e
+      name: 'Blocklist Watch: Firewall synchronized'
+      type: DEPENDENT
+      key: blocklist.kernel.sync
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      valuemap:
+        name: Blocklist Watch Synchronization
+      description: Extract $.kernel.in_sync from health collector schema version 2. Unknown values are discarded, not replaced
+        with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.kernel.in_sync
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: health
+    - uuid: 2fdf4d1e5af74d888e2947dd727f3caf
+      name: 'Blocklist Watch: Firewall rules valid'
+      type: DEPENDENT
+      key: blocklist.kernel.rules
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      valuemap:
+        name: Blocklist Watch Boolean
+      description: Extract $.kernel.rules_valid from health collector schema version 2. Unknown values are discarded, not
+        replaced with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.kernel.rules_valid
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: health
+    - uuid: 4b7bc47b544a4bdd8b766cedee46576b
+      name: 'Blocklist Watch: Safety checks passed'
+      type: DEPENDENT
+      key: blocklist.safe
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      valuemap:
+        name: Blocklist Watch Boolean
+      description: Extract $.safe_to_apply from health collector schema version 2. Unknown values are discarded, not replaced
+        with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.safe_to_apply
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: health
+      triggers:
+      - uuid: fe22cde8ea974ab3852bfb33d34b7462
+        name: 'Blocklist Watch: Safety checks failed'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.safe)=0
+        priority: HIGH
+        description: Desired blocklist failed safety limits.
+        tags:
+        - tag: scope
+          value: availability
+        - tag: component
+          value: blocklist
+    - uuid: 1af0e23c844646c4b2d6969f97d0f6e7
+      name: 'Blocklist Watch: Inspection errors'
+      type: DEPENDENT
+      key: blocklist.errors
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Extract $.error_count from health collector schema version 2. Unknown values are discarded, not replaced
+        with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.error_count
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: health
+    - uuid: d900ff22a51d40729be6a8def5b65c93
+      name: 'Blocklist Watch: Metrics timestamp'
+      type: DEPENDENT
+      key: blocklist.generated_at
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      units: unixtime
+      description: Extract $.generated_at from health collector schema version 2. Unknown values are discarded, not replaced
+        with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.generated_at
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: updater
+      triggers:
+      - uuid: 68cb820bddd44098ba524c96c28f88a4
+        name: 'Blocklist Watch: Health metrics older than 40 minutes'
+        expression: now()-last(/Blocklist Watch by Zabbix agent/blocklist.generated_at)>{$BLOCKLIST.METRICS.MAXAGE}
+        priority: HIGH
+        description: Metrics file is readable but its embedded timestamp is stale.
+        tags:
+        - tag: scope
+          value: availability
+        - tag: component
+          value: blocklist
+      - uuid: 2f58b1ee32c14e1c9d8a15c42d7a38ac
+        name: 'Blocklist Watch: Monitoring data unavailable'
+        expression: nodata(/Blocklist Watch by Zabbix agent/blocklist.generated_at,{$BLOCKLIST.NODATA})=1
+        priority: HIGH
+        description: No valid timestamp samples from the metrics JSON.
+        tags:
+        - tag: scope
+          value: availability
+        - tag: component
+          value: blocklist
+    - uuid: ce00e7f881af4fb7a572187797e9dac0
+      name: 'Blocklist Watch: Last successful update'
+      type: DEPENDENT
+      key: blocklist.last_success
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      units: unixtime
+      description: Extract $.updater.last_success from health collector schema version 2. Unknown values are discarded, not
+        replaced with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.updater.last_success
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: updater
+      triggers:
+      - uuid: d3a96fb6a5ac4050a62c56dde4ea493e
+        name: 'Blocklist Watch: No successful update in 75 minutes'
+        expression: now()-last(/Blocklist Watch by Zabbix agent/blocklist.last_success)>{$BLOCKLIST.UPDATE.MAXAGE}
+        priority: HIGH
+        description: Successful updater heartbeat is too old.
+        tags:
+        - tag: scope
+          value: availability
+        - tag: component
+          value: blocklist
+    - uuid: 101ef386337b450f9eed373f4fbaf636
+      name: 'Blocklist Watch: Updater timer active'
+      type: DEPENDENT
+      key: blocklist.timer.active
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      valuemap:
+        name: Blocklist Watch Boolean
+      description: Extract $.updater.timer_active from health collector schema version 2. Unknown values are discarded, not
+        replaced with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.updater.timer_active
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: updater
+      triggers:
+      - uuid: 3988c6ab06534f53a5888056a1c29624
+        name: 'Blocklist Watch: Updater timer stopped'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.timer.active)=0
+        priority: HIGH
+        description: Updater timer is not active. Oneshot service inactivity is normal.
+        tags:
+        - tag: scope
+          value: availability
+        - tag: component
+          value: blocklist
+    - uuid: f6ad434869ff40b3b06360f4f0c1c16e
+      name: 'Blocklist Watch: Updater exit code'
+      type: DEPENDENT
+      key: blocklist.exit_code
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Extract $.updater.exit_code from health collector schema version 2. Unknown values are discarded, not replaced
+        with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.updater.exit_code
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: updater
+    - uuid: 58f93660213640b48782ad3ebacb1b20
+      name: 'Blocklist Watch: Total elements'
+      type: DEPENDENT
+      key: blocklist.elements.total
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Extract $.coverage.total_elements from health collector schema version 2. Unknown values are discarded,
+        not replaced with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.coverage.total_elements
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: coverage
+    - uuid: f2cc395fb9004a588cd34872dcacec8f
+      name: 'Blocklist Watch: IPv4 elements'
+      type: DEPENDENT
+      key: blocklist.elements.v4
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Extract $.coverage.ipv4_elements from health collector schema version 2. Unknown values are discarded,
+        not replaced with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.coverage.ipv4_elements
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: coverage
+    - uuid: 2c52ff1cd7374dcfbcb716657fa339bf
+      name: 'Blocklist Watch: IPv6 elements'
+      type: DEPENDENT
+      key: blocklist.elements.v6
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Extract $.coverage.ipv6_elements from health collector schema version 2. Unknown values are discarded,
+        not replaced with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.coverage.ipv6_elements
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: coverage
+    - uuid: d87079bc76784468a6e23b2b7f57c376
+      name: 'Blocklist Watch: Blocked IPv4 addresses'
+      type: DEPENDENT
+      key: blocklist.addresses.v4
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Extract $.coverage.ipv4_addresses from health collector schema version 2. Unknown values are discarded,
+        not replaced with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.coverage.ipv4_addresses
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: coverage
+    - uuid: be475f061687477dabe3157819a2ad27
+      name: 'Blocklist Watch: Total feeds'
+      type: DEPENDENT
+      key: blocklist.feeds.total
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Extract $.feeds.total from health collector schema version 2. Unknown values are discarded, not replaced
+        with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.total
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
+    - uuid: 343b482355ec4aef90a7df8b479eeb85
+      name: 'Blocklist Watch: Failed feeds'
+      type: DEPENDENT
+      key: blocklist.feeds.failed
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Extract $.feeds.failed from health collector schema version 2. Unknown values are discarded, not replaced
+        with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.failed
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
+      triggers:
+      - uuid: aa53d179708047e8950fc5e6bec75301
+        name: 'Blocklist Watch: Feed download failed'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feeds.failed)>0
+        priority: WARNING
+        description: One or more provider downloads failed. Cached protection may remain active.
+        tags:
+        - tag: scope
+          value: notice
+        - tag: component
+          value: blocklist
+    - uuid: 9b39e696523346cfa670fa072068c84a
+      name: 'Blocklist Watch: Stale feeds'
+      type: DEPENDENT
+      key: blocklist.feeds.stale
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Extract $.feeds.stale from health collector schema version 2. Unknown values are discarded, not replaced
+        with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.stale
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
+      triggers:
+      - uuid: 0b9f75cda0534cada55a4bf4a75375e6
+        name: 'Blocklist Watch: Stale feeds'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feeds.stale)>0
+        priority: WARNING
+        description: One or more validated snapshots exceed their freshness warning threshold. They remain included.
+        tags:
+        - tag: scope
+          value: notice
+        - tag: component
+          value: blocklist
+    - uuid: 50abf40013b949c497f6ef879455fc35
+      name: 'Blocklist Watch: Missing feeds'
+      type: DEPENDENT
+      key: blocklist.feeds.missing
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Extract $.feeds.missing from health collector schema version 2. Unknown values are discarded, not replaced
+        with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.missing
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
+      triggers:
+      - uuid: 5c30f1ac7e51428a8c2fd2c5d8954914
+        name: 'Blocklist Watch: Missing feeds'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feeds.missing)>0
+        priority: HIGH
+        description: One or more required feeds are missing.
+        tags:
+        - tag: scope
+          value: availability
+        - tag: component
+          value: blocklist
+    - uuid: e7ffa2dca5c2473b9e37ed0d4a9bde99
+      name: 'Blocklist Watch: Traffic counters available'
+      type: DEPENDENT
+      key: blocklist.traffic.available
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      valuemap:
+        name: Blocklist Watch Boolean
+      description: Extract $.traffic.available from health collector schema version 2. Unknown values are discarded, not replaced
+        with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.traffic.available
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: traffic
+    - uuid: aa63476609894decb4b047d52a73d425
+      name: 'Blocklist Watch: Dropped IPv4 packets'
+      type: DEPENDENT
+      key: blocklist.packets.v4
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Cumulative nftables drop counter across input and forward chains. Resets on firewall recreation or reboot;
+        counts packets/bytes, not unique attackers.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.traffic.dropped_packets_v4
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: traffic
+    - uuid: a9fc64d8e9a34c678cdb20078f5ea42e
+      name: 'Blocklist Watch: Dropped IPv6 packets'
+      type: DEPENDENT
+      key: blocklist.packets.v6
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Cumulative nftables drop counter across input and forward chains. Resets on firewall recreation or reboot;
+        counts packets/bytes, not unique attackers.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.traffic.dropped_packets_v6
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: traffic
+    - uuid: 18ae967b6a0b435f960c7e9dc662533b
+      name: 'Blocklist Watch: Dropped IPv4 bytes'
+      type: DEPENDENT
+      key: blocklist.bytes.v4
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      units: B
+      description: Cumulative nftables drop counter across input and forward chains. Resets on firewall recreation or reboot;
+        counts packets/bytes, not unique attackers.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.traffic.dropped_bytes_v4
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: traffic
+    - uuid: 22e467b8b48c4e1295f9b7c299e05ad9
+      name: 'Blocklist Watch: Dropped IPv6 bytes'
+      type: DEPENDENT
+      key: blocklist.bytes.v6
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      units: B
+      description: Cumulative nftables drop counter across input and forward chains. Resets on firewall recreation or reboot;
+        counts packets/bytes, not unique attackers.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.traffic.dropped_bytes_v6
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: traffic
+    - uuid: b42b0fa4f7b84798a4c7b12e12be02d4
+      name: 'Blocklist Watch: Spamhaus IPv4 feed age'
+      type: DEPENDENT
+      key: blocklist.feed.spamhaus4.age
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: FLOAT
+      units: '!h'
+      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.items.spamhaus4.age_hours
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+(?:\.[0-9]+)?$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
+    - uuid: c121ed9393704ea494ed91339a11f265
+      name: 'Blocklist Watch: Spamhaus IPv6 feed age'
+      type: DEPENDENT
+      key: blocklist.feed.spamhaus6.age
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: FLOAT
+      units: '!h'
+      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.items.spamhaus6.age_hours
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+(?:\.[0-9]+)?$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
+    - uuid: 40e0c4adca5b4a6781219d3fc7c1b2eb
+      name: 'Blocklist Watch: FireHOL Level 1 feed age'
+      type: DEPENDENT
+      key: blocklist.feed.firehol1.age
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: FLOAT
+      units: '!h'
+      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.items.firehol1.age_hours
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+(?:\.[0-9]+)?$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
+    - uuid: d74a1b81b29c44069b3a28dd499b9437
+      name: 'Blocklist Watch: FireHOL Level 2 feed age'
+      type: DEPENDENT
+      key: blocklist.feed.firehol2.age
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: FLOAT
+      units: '!h'
+      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.items.firehol2.age_hours
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+(?:\.[0-9]+)?$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
+    - uuid: ccf734ba80104edb98128a0066357919
+      name: 'Blocklist Watch: FireHOL Level 3 feed age'
+      type: DEPENDENT
+      key: blocklist.feed.firehol3.age
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: FLOAT
+      units: '!h'
+      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.items.firehol3.age_hours
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+(?:\.[0-9]+)?$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
+    - uuid: e29646c2eed34a50bd297bb2dc4e7c51
+      name: 'Blocklist Watch: FireHOL Level 4 feed age'
+      type: DEPENDENT
+      key: blocklist.feed.firehol4.age
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: FLOAT
+      units: '!h'
+      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.items.firehol4.age_hours
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+(?:\.[0-9]+)?$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
+    - uuid: 0c007b58288a4747967af576199a64a5
+      name: 'Blocklist Watch: IPsum feed age'
+      type: DEPENDENT
+      key: blocklist.feed.ipsum.age
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: FLOAT
+      units: '!h'
+      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.items.ipsum.age_hours
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+(?:\.[0-9]+)?$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
+    - uuid: 6d0414c466f44df988952e260df783d8
+      name: 'Blocklist Watch: Blocklist.de feed age'
+      type: DEPENDENT
+      key: blocklist.feed.blocklist_de.age
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: FLOAT
+      units: '!h'
+      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.items.blocklist_de.age_hours
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+(?:\.[0-9]+)?$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
+    - uuid: e727588816574044ab1cd9e82c64cfca
+      name: 'Blocklist Watch: Blocked IPv6 addresses'
+      type: DEPENDENT
+      key: blocklist.addresses.v6
+      delay: '0'
+      history: 31d
+      trends: '0'
+      value_type: CHAR
+      description: Exact decimal address count stored as text because it exceeds the unsigned 64-bit numeric limit.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.coverage.ipv6_addresses
+        error_handler: DISCARD_VALUE
+      - type: NOT_MATCHES_REGEX
+        parameters:
+        - ^null$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: coverage
+    - uuid: 7cf0b56a83b54381bc804dd783fc713e
+      name: 'Blocklist Watch: Profile'
+      type: DEPENDENT
+      key: blocklist.profile
+      delay: '0'
+      history: 31d
+      trends: '0'
+      value_type: CHAR
+      description: Extract $.profile from health collector schema version 2. Unknown values are discarded, not replaced with
+        zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.profile
+        error_handler: DISCARD_VALUE
+      - type: NOT_MATCHES_REGEX
+        parameters:
+        - ^null$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: configuration
+    - uuid: ca2d4b10a8e245a9aafca540f82d4866
+      name: 'Blocklist Watch: Layout'
+      type: DEPENDENT
+      key: blocklist.layout
+      delay: '0'
+      history: 31d
+      trends: '0'
+      value_type: CHAR
+      description: Extract $.layout from health collector schema version 2. Unknown values are discarded, not replaced with
+        zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.layout
+        error_handler: DISCARD_VALUE
+      - type: NOT_MATCHES_REGEX
+        parameters:
+        - ^null$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: configuration
+    - uuid: e35756205a7d4861a23509c7793ade8c
+      name: 'Blocklist Watch: Updater result'
+      type: DEPENDENT
+      key: blocklist.updater.result
+      delay: '0'
+      history: 31d
+      trends: '0'
+      value_type: CHAR
+      description: Extract $.updater.result from health collector schema version 2. Unknown values are discarded, not replaced
+        with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.updater.result
+        error_handler: DISCARD_VALUE
+      - type: NOT_MATCHES_REGEX
+        parameters:
+        - ^null$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: updater
+    - uuid: b53caab9fd8c49349d3e4b0c88574bbe
+      name: 'Blocklist Watch: Schema version'
+      type: DEPENDENT
+      key: blocklist.schema
+      delay: '0'
+      history: 31d
+      trends: 365d
+      value_type: UNSIGNED
+      description: Extract $.schema_version from health collector schema version 2. Unknown values are discarded, not replaced
+        with zero.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.schema_version
+        error_handler: DISCARD_VALUE
+      - type: MATCHES_REGEX
+        parameters:
+        - ^[0-9]+$
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: health
+      triggers:
+      - uuid: a9ab3c287413463b8cd04b5903d826eb
+        name: 'Blocklist Watch: Unexpected metrics schema'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.schema)<>2
+        priority: WARNING
+        description: Template expects health collector schema version 2.
+        tags:
+        - tag: scope
+          value: notice
+        - tag: component
+          value: blocklist
+    tags:
+    - tag: class
+      value: software
+    - tag: target
+      value: blocklist-watch
+    macros:
+    - macro: '{$BLOCKLIST.UPDATE.MAXAGE}'
+      value: '4500'
+      description: Maximum successful updater heartbeat age in seconds.
+    - macro: '{$BLOCKLIST.METRICS.MAXAGE}'
+      value: '2400'
+      description: Maximum collector timestamp age in seconds.
+    - macro: '{$BLOCKLIST.NODATA}'
+      value: 5m
+      description: Time without a valid metrics timestamp sample.
+    valuemaps:
+    - uuid: 001a8da4fa8740c3a7ec0ddd64a9c0d8
+      name: Blocklist Watch Health
+      mappings:
+      - value: '0'
+        newvalue: Healthy
+      - value: '1'
+        newvalue: Degraded
+      - value: '2'
+        newvalue: Stale feeds or safety issue
+      - value: '3'
+        newvalue: Firewall out of sync
+      - value: '4'
+        newvalue: Firewall missing
+      - value: '5'
+        newvalue: Inspection failed
+    - uuid: 679eeec7a23540a9828405a63046cf89
+      name: Blocklist Watch Boolean
+      mappings:
+      - value: '0'
+        newvalue: 'No'
+      - value: '1'
+        newvalue: 'Yes'
+    - uuid: e4d4012490da4ed887680ade1dd5c7b4
+      name: Blocklist Watch Synchronization
+      mappings:
+      - value: '0'
+        newvalue: Out of sync
+      - value: '1'
+        newvalue: In sync
+  graphs:
+  - uuid: 32b9e822443d42f781d762ce06c4326d
+    name: 'Blocklist Watch: Logical elements'
+    width: '900'
+    height: '200'
+    graph_items:
+    - sortorder: '0'
+      color: 1976D2
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.elements.total
+    - sortorder: '1'
+      color: 00897B
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.elements.v4
+    - sortorder: '2'
+      color: E65100
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.elements.v6
+  - uuid: 66638d561ed4434bb0b34e230721c72c
+    name: 'Blocklist Watch: Blocked IPv4 addresses'
+    width: '900'
+    height: '200'
+    graph_items:
+    - sortorder: '0'
+      color: 1976D2
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.addresses.v4
+  - uuid: c8a34ea989f94740a63651efee232c65
+    name: 'Blocklist Watch: Dropped packets (cumulative)'
+    width: '900'
+    height: '200'
+    graph_items:
+    - sortorder: '0'
+      color: 1976D2
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.packets.v4
+    - sortorder: '1'
+      color: 00897B
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.packets.v6
+  - uuid: 7243ba760180447db09bef08fe72b91e
+    name: 'Blocklist Watch: Dropped bytes (cumulative)'
+    width: '900'
+    height: '200'
+    graph_items:
+    - sortorder: '0'
+      color: 1976D2
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.bytes.v4
+    - sortorder: '1'
+      color: 00897B
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.bytes.v6
+  - uuid: a8a744bbd80e432a830cbaa11b9ad47c
+    name: 'Blocklist Watch: Feed health'
+    width: '900'
+    height: '200'
+    graph_items:
+    - sortorder: '0'
+      color: 1976D2
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.feeds.failed
+    - sortorder: '1'
+      color: 00897B
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.feeds.stale
+    - sortorder: '2'
+      color: E65100
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.feeds.missing
+  - uuid: 0f755a982316466cb87ec9bc965178a7
+    name: 'Blocklist Watch: Feed publication age'
+    width: '900'
+    height: '200'
+    graph_items:
+    - sortorder: '0'
+      color: 1976D2
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.feed.spamhaus4.age
+    - sortorder: '1'
+      color: 00897B
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.feed.spamhaus6.age
+    - sortorder: '2'
+      color: E65100
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.feed.firehol1.age
+    - sortorder: '3'
+      color: 8E24AA
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.feed.firehol2.age
+    - sortorder: '4'
+      color: 546E7A
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.feed.firehol3.age
+    - sortorder: '5'
+      color: D81B60
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.feed.firehol4.age
+    - sortorder: '6'
+      color: 6D4C41
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.feed.ipsum.age
+    - sortorder: '7'
+      color: 689F38
+      item:
+        host: Blocklist Watch by Zabbix agent
+        key: blocklist.feed.blocklist_de.age

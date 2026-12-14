@@ -388,7 +388,9 @@ def refresh_one(name, old_row, c, force):
         return name, payload, old, 'cached (not due)'
     t = time.perf_counter()
     try:
-        data, headers = http_get(url, old, c['timeout'])
+        # Bypass conditional requests when the cached publication is stale.
+        request_meta = old if now - old.get('published', 0) <= max_age else {}
+        data, headers = http_get(url, request_meta, c['timeout'])
         if data is None:
             if not payload or 'published' not in old:
                 raise ValueError('HTTP 304 without a validated cached snapshot')

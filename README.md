@@ -74,7 +74,7 @@ Copy `blocklist-config.example.json` to `blocklist-config.json` next to the watc
 | `whitelist_ips` | `[]` | Additional trusted IPs/CIDRs |
 | `management_allowlist` | `[]` | Optional trusted administration IPs/CIDRs; empty produces a warning |
 | `state_dir` | `blocklist-watch-state` | SQLite directory, relative to config or absolute |
-| `timeout` | `30` | HTTP timeout in seconds |
+| `timeout` | `30` | Timeout for a single network operation in seconds; a whole download may take four times as long |
 | `nft_timeout` | `180` | Timeout per nft subprocess in seconds |
 | `workers` | `4` | Concurrent feed workers (1–8) |
 | `max_ipv4_percent` | `2.0` | Maximum percentage of all IPv4 space covered |
@@ -112,7 +112,7 @@ flowchart TD
 
 The kernel performs source-address matching; Python is not in the packet-processing path. `input_guard` is always installed and `forward_guard` is optional. No output hook is created. When established bypass is disabled, incoming replies from listed public addresses can be dropped, including replies to locally initiated or container-initiated connections. Chain policy is `accept`, so other firewall chains still apply their own policy; the `drop` verdict terminates processing of a matching packet.
 
-Each feed has its own check interval (not all feeds are fetched on every timer tick). The updater accepts valid snapshots however long ago they were published; it rejects empty, malformed or missing-timestamp downloads and suspicious record-count changes. If a provider serves an older version than the cached one, the newer snapshot is kept. A previously valid snapshot survives failed downloads, but valid newer data replaces it, so delisted IPs are removed. A missing required initial snapshot, excessive coverage or an empty union prevents deployment.
+Each feed has its own check interval (not all feeds are fetched on every timer tick). The updater accepts valid snapshots however long ago they were published; it rejects empty, cut-off, malformed or missing-timestamp downloads and suspicious record-count changes. A problem with one feed does not affect the others. If a provider serves an older version than the cached one, the newer snapshot is kept. A previously valid snapshot survives failed downloads, but valid newer data replaces it, so delisted IPs are removed. A missing required initial snapshot, excessive coverage or an empty union prevents deployment.
 
 A feed is **stale** when it has gone too long without a successful check, which allows for at least two missed checks. HTTP 304 and identical bodies count as successful checks. How long ago the provider published is reported separately and is not a fault: some lists, notably Spamhaus DROP, can go days without a new version.
 

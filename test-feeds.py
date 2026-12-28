@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Offline regression tests for provider timing, cache retention and exclusions."""
+from email.utils import formatdate
+import http.client
 import importlib.util
+import io
 import ipaddress
 import json
 from pathlib import Path
@@ -13,6 +16,17 @@ spec = importlib.util.spec_from_file_location('watcher', Path(__file__).with_nam
 w = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(w)
 NOW = 1797000000
+
+
+def http_response(headers, body):
+    """A real HTTPResponse that reads from memory, ending where body ends."""
+    class Connection:
+        def makefile(self, *_):
+            return io.BytesIO(b'HTTP/1.1 200 OK\r\n' + headers + b'\r\n\r\n' + body)
+    response = http.client.HTTPResponse(Connection())
+    response.begin()
+    response.url = 'https://feed.invalid/'
+    return response
 
 
 class FeedTests(unittest.TestCase):
@@ -50,6 +64,43 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(meta['published'], old['published'])
         self.assertTrue(meta['error'])
         self.assertIn('ERROR', msg)
+
+    def test_complete_and_broken_downloads(self):
+        body = b'11.0.0.1\n' * 20000
+        # With a date, the shortened list would otherwise be a valid feed.
+        dated = b'\r\nLast-Modified: ' + formatdate(NOW-60, usegmt=True).encode()
+        sized = b'Content-Length: %d' % len(body) + dated
+        chunked = b'Transfer-Encoding: chunked' + dated
+        chunks = b'%x\r\n%b\r\n0\r\n\r\n' % (len(body), body)
+        for headers, raw in [(sized, body), (chunked, chunks), (b'Connection: close', body)]:
+            with self.subTest(complete=headers), patch.object(w, 'urlopen', return_value=http_response(headers, raw)):
+                self.assertEqual(w.http_get('https://feed.invalid/', {}, 30)[0], body)
+        old = {'checked': NOW-86400, 'published': NOW-86400, 'records': 20000}
+        half = len(body) // 2
+        for headers, raw in [(sized, body[:half]), (chunked, chunks[:half]), (chunked, chunks[:-7]), (sized, b'')]:
+            with self.subTest(broken=headers, size=len(raw)), patch.object(w.time, 'time', return_value=NOW), \
+                    patch.object(w, 'urlopen', return_value=http_response(headers, raw)):
+                _, payload, meta, msg = w.refresh_one('blocklist_de', ('cached', old), w.DEFAULT, False)
+                self.assertEqual(payload, 'cached')
+                self.assertEqual(meta['checked'], old['checked'])
+                self.assertIn('cut off' if raw else 'cut off after 0 of', meta['error'])
+                self.assertIn('ERROR', msg)
+
+    def test_endless_downloads_are_stopped(self):
+        with patch.object(w.time, 'monotonic', side_effect=[0, 60, 121]), \
+                patch.object(w, 'urlopen', return_value=http_response(b'Connection: close', b'11.0.0.1\n' * 20000)):
+            with self.assertRaisesRegex(ValueError, 'not finished after 120 seconds'):
+                w.http_get('https://feed.invalid/', {}, 30)
+        with patch.object(w, 'LIMIT', 1000), patch.object(w, 'urlopen', return_value=http_response(b'Connection: close', b'x' * 200000)):
+            with self.assertRaisesRegex(ValueError, 'oversized'):
+                w.http_get('https://feed.invalid/', {}, 30)
+
+    def test_unexpected_error_is_recorded(self):
+        for error in (RuntimeError('synthetic'), TimeoutError()):
+            with self.subTest(error=error), patch.object(w, 'http_get', side_effect=error):
+                _, payload, meta, _ = w.refresh_one('ipsum', ('cached', {}), w.DEFAULT, False)
+                self.assertEqual(payload, 'cached')
+                self.assertTrue(meta['error'])
 
     def test_old_publication_accepted_and_older_copy_ignored(self):
         published = NOW-4*86400

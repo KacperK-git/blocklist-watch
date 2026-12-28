@@ -19,6 +19,7 @@ from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from http.client import IncompleteRead
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -334,6 +335,30 @@ def event(conn, action, details):
     conn.execute('DELETE FROM history WHERE id <= (SELECT MAX(id)-10000 FROM history)')
 
 
+def read_body(response, max_seconds):
+    """Read a complete response, or fail.
+
+    http.client returns whatever arrived when a connection ends before
+    Content-Length is reached, and its timeout only covers single reads.
+    """
+    expected = response.length  # None if unknown, for example when chunked
+    deadline = time.monotonic() + max_seconds
+    data = bytearray()
+    while len(data) <= LIMIT:
+        try:
+            chunk = response.read1(65536)
+        except IncompleteRead:
+            raise ValueError(f'download cut off after {len(data):,} bytes') from None
+        if not chunk:
+            if expected is not None and expected != len(data):
+                raise ValueError(f'download cut off after {len(data):,} of {expected:,} bytes')
+            break
+        data += chunk
+        if time.monotonic() > deadline:
+            raise ValueError(f'download not finished after {max_seconds:.0f} seconds')
+    return bytes(data)
+
+
 def http_get(url, old, timeout):
     headers = {'User-Agent': 'blocklist-watch/0.1', 'Accept': 'text/plain, application/json, */*'}
     if old:
@@ -345,7 +370,7 @@ def http_get(url, old, timeout):
         with urlopen(Request(url, headers=headers), timeout=timeout) as response:
             if not response.geturl().startswith('https://'):
                 raise ValueError('non-HTTPS final URL')
-            data = response.read(LIMIT + 1)
+            data = read_body(response, 4 * timeout)
             if len(data) > LIMIT or not data.strip():
                 raise ValueError('empty or oversized response')
             return data, {k.lower(): v for k, v in response.headers.items()}
@@ -427,9 +452,12 @@ def refresh_one(name, old_row, c, force):
                     etag=headers.get('etag'), last_modified=headers.get('last-modified'),
                     records=records, bytes=len(data), copyright=copyright_text, error=None)
         return name, payload_new, meta, f'updated ({records:,} records, published {timestamp(pub)}, {time.perf_counter()-t:.3f}s)'
-    except (OSError, ValueError, TypeError, OverflowError) as exc:
-        meta = {**old, 'error': str(exc), 'attempted': time.time()}
-        return name, payload, meta, 'ERROR: ' + str(exc)
+    except Exception as exc:
+        # Whatever goes wrong with one feed must not stop the others. Some
+        # exceptions have no text, and an empty error would count as success.
+        error = str(exc) or type(exc).__name__
+        meta = {**old, 'error': error, 'attempted': time.time()}
+        return name, payload, meta, 'ERROR: ' + error
 
 
 def refresh_cache(conn, cache, c, force=False):

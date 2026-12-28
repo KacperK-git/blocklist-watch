@@ -890,8 +890,12 @@ def main():
             cache = save_downloads(conn)
         total, sources, issues, safe = desired(cache, c)
         summary = report(total, sources, cache, c, issues, safe)
-        if a.command == 'refresh' and not c['established_bypass']:
-            summary['warnings'] += blocked_feed_servers(total, c)
+        if a.command == 'refresh':
+            if not c['established_bypass']:
+                summary['warnings'] += blocked_feed_servers(total, c)
+            # Recorded before the firewall work, so that it is there if that fails.
+            event(conn, 'refresh', {'profile': c['profile'], 'coverage': summary['coverage'], 'issues': issues, 'warnings': summary['warnings'],
+                                    'errors': {n: info['error'] for n, info in summary['feeds'].items() if info['error']}})
         if a.export:
             if not safe:
                 log('export refused: safety checks failed')
@@ -967,8 +971,6 @@ def main():
                 return 1
         else:
             summary['kernel'] = {'action': 'not touched'}
-        if a.command == 'refresh':
-            event(conn, 'refresh', {'profile': c['profile'], 'coverage': summary['coverage'], 'issues': issues, 'warnings': summary['warnings']})
         show(summary, a.json)
         # The exit code is about this program and the firewall. A failed download
         # is reported per feed and must not make a working updater look dead.

@@ -41,7 +41,7 @@ def collect(base, heartbeat):
     m = {'schema_version':2, 'generated_at':0, 'health':5, 'errors':[],
          'updater':{'last_success':0, 'exit_code':None, 'result':None, 'active_state':None, 'timer_active':None},
          'kernel':{'table_present':None, 'in_sync':None, 'rules_valid':None},
-         'feeds':{'total':0, 'failed':0, 'stale':0, 'missing':0, 'items':{}},
+         'feeds':{'total':0, 'failed':0, 'stale':0, 'missing':0, 'failed_names':'none', 'stale_names':'none', 'missing_names':'none', 'items':{}},
          'coverage':{'total_elements':None, 'ipv4_elements':None, 'ipv6_elements':None, 'ipv4_addresses':None, 'ipv6_addresses':None},
          'traffic':{'available':0, 'dropped_packets_v4':None, 'dropped_packets_v6':None, 'dropped_bytes_v4':None, 'dropped_bytes_v6':None}}
     errors = m['errors']
@@ -80,6 +80,9 @@ def collect(base, heartbeat):
             m['feeds']['items'][name] = {'age_hours':age, 'check_age_hours':f['check_age_hours'], 'max_check_age_hours':f['max_check_age_hours'], 'included':int(f['included']), 'records':f['records'], 'failed':int(failed), 'stale':int(stale), 'missing':int(missing)}
             for key, value in [('total',1),('failed',failed),('stale',stale),('missing',missing)]:
                 m['feeds'][key] += int(value)
+        # Zabbix puts these into alert names. "none" is easier to compare than "".
+        for key in ('failed','stale','missing'):
+            m['feeds'][key+'_names'] = ', '.join(n for n, f in m['feeds']['items'].items() if f[key]) or 'none'
         v4, v6 = d['coverage']['4'], d['coverage']['6']
         m['coverage'].update(total_elements=v4['intervals']+v6['intervals'], ipv4_elements=v4['intervals'], ipv6_elements=v6['intervals'], ipv4_addresses=v4['addresses'], ipv6_addresses=str(v6['addresses']))
         # Read counters only if table structure was successfully verified.

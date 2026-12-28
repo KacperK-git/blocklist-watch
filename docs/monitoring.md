@@ -29,7 +29,13 @@ In the Zabbix web interface:
 
 The supplied export uses Zabbix 7.0 format and was imported successfully during development. Test compatibility on your specific server version. Existing host-level items with matching keys may be adopted by the template and have their settings updated; review any conflicts before deleting items. No production host names or IDs are included.
 
-The template provides 37 items (one master, 36 dependent), 20 triggers, three value maps and six graphs. It monitors per-feed publication age, overall health, synchronization, updater status, coverage and cumulative counters. Exact IPv6 address counts are stored as text to avoid overflow. Add its graphs/item-value widgets to your host dashboard.
+The template provides 40 items (one master, 39 dependent), 20 triggers, three value maps and six graphs. It monitors per-feed publication age, overall health, synchronization, updater status, coverage and cumulative counters. Exact IPv6 address counts are stored as text to avoid overflow. Add its graphs/item-value widgets to your host dashboard.
+
+Alerts about failed, stale or missing feeds name the feeds, for example `Blocklist Watch: Stale feeds: spamhaus6, ipsum`. The alert name shows the feeds at the moment it was raised; the operational data shows the current ones. The reason for a failed download is in the updater journal and in `blocklist-watch.py history`; it is not published, because it can contain text from the provider.
+
+## Update the template
+
+After updating this project, import `zabbix/blocklist-watch-zabbix-7.0.yaml` again with the same settings as above. Items, history and alerts are updated in place because their IDs do not change. An older template keeps working with newer scripts, but update the scripts before the template: a newer template may read metrics that older scripts do not write yet. The file uses the Zabbix 7.0 format, which newer versions such as 7.4 can import too.
 
 ## Health values
 

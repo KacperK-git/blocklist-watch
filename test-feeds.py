@@ -204,6 +204,10 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(self.refresh(directory), 0)
             self.assertEqual(self.refresh(directory, failed=['spamhaus4']), 0)
             self.assertEqual(self.refresh(directory, missing=['spamhaus4']), 1)
+            db = sqlite3.connect(Path(directory, 'state', 'blocklist-watch.db'))
+            errors = [json.loads(details)['errors'] for details, in db.execute("SELECT details FROM history WHERE event='refresh' ORDER BY id")]
+            db.close()
+        self.assertEqual(errors, [{}, {'spamhaus4': 'synthetic failure'}, {'spamhaus4': 'synthetic failure'}])
 
     def test_downloads_survive_a_later_crash(self):
         with tempfile.TemporaryDirectory() as directory:

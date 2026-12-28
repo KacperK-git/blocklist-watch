@@ -7,9 +7,10 @@ Run from the repository root, without root or network access:
 ```bash
 python3 test-incremental.py
 python3 test-feeds.py
+python3 test-health.py
 ```
 
-The incremental test covers 1,000 deterministic randomized transitions, interval splitting/merging, migration between host and range sets, no-op/empty sets and a large host delta. The feed tests use synthetic snapshots and mocked downloads.
+The incremental test covers 1,000 deterministic randomized transitions, interval splitting/merging, migration between host and range sets, no-op/empty sets and a large host delta. The feed tests use synthetic snapshots and mocked downloads. The health tests check the collector's results and that the Zabbix template only reads metrics that exist.
 
 ## Native nftables tests
 

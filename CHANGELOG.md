@@ -15,6 +15,8 @@
 - No kind of download error can end the run or affect other feeds any more.
 - A failed download no longer makes the whole run count as failed, which used to raise "No successful update in 75 minutes" although the firewall was fine.
 - `refresh --accept-size FEED` accepts a list whose size really changed a lot. Before, such a list was rejected on every attempt, even with `--force`. The error now shows both sizes and this command.
+- Zabbix alerts name the failed, stale or missing feeds. Import the template again after updating the scripts.
+- `history` keeps download errors, also when the firewall update fails afterwards.
 
 ## 0.1.0 — initial public release candidate
 

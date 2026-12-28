@@ -543,10 +543,33 @@ zabbix_export:
         value: blocklist
       - tag: category
         value: feeds
+    - uuid: 6ae53e9d036b4f40a54ab4c976223cb3
+      name: 'Blocklist Watch: Failed feed names'
+      type: DEPENDENT
+      key: blocklist.feeds.failed.names
+      delay: '0'
+      history: 31d
+      trends: '0'
+      value_type: CHAR
+      description: Feeds whose last download failed, or "none". Used in alert names.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.failed_names
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
       triggers:
       - uuid: aa53d179708047e8950fc5e6bec75301
         name: 'Blocklist Watch: Feed download failed'
-        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feeds.failed)>0
+        event_name: 'Blocklist Watch: Feed download failed: {{ITEM.VALUE}.regsub("(.*)", \1)}'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feeds.failed.names)<>"none"
+        opdata: 'Now: {{ITEM.LASTVALUE}.regsub("(.*)", \1)}'
         priority: WARNING
         description: The last download from one or more providers failed. The updater retries by itself and cached entries
           remain active.
@@ -581,10 +604,33 @@ zabbix_export:
         value: blocklist
       - tag: category
         value: feeds
+    - uuid: 9b31944b609b47088fd6fa5174283bc9
+      name: 'Blocklist Watch: Stale feed names'
+      type: DEPENDENT
+      key: blocklist.feeds.stale.names
+      delay: '0'
+      history: 31d
+      trends: '0'
+      value_type: CHAR
+      description: Feeds that have gone too long without a successful check, or "none". Used in alert names.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.stale_names
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
       triggers:
       - uuid: 0b9f75cda0534cada55a4bf4a75375e6
         name: 'Blocklist Watch: Stale feeds'
-        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feeds.stale)>0
+        event_name: 'Blocklist Watch: Stale feeds: {{ITEM.VALUE}.regsub("(.*)", \1)}'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feeds.stale.names)<>"none"
+        opdata: 'Now: {{ITEM.LASTVALUE}.regsub("(.*)", \1)}'
         priority: WARNING
         description: One or more feeds have gone too long without a successful check (at least two missed checks). Cached
           entries remain active.
@@ -619,10 +665,33 @@ zabbix_export:
         value: blocklist
       - tag: category
         value: feeds
+    - uuid: 61a0c538f02343b3ae6f7f1e743b5113
+      name: 'Blocklist Watch: Missing feed names'
+      type: DEPENDENT
+      key: blocklist.feeds.missing.names
+      delay: '0'
+      history: 31d
+      trends: '0'
+      value_type: CHAR
+      description: Feeds without any validated list, or "none". Used in alert names.
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.feeds.missing_names
+        error_handler: DISCARD_VALUE
+      master_item:
+        key: vfs.file.contents[/var/lib/blocklist-watch-monitor/metrics.json]
+      tags:
+      - tag: component
+        value: blocklist
+      - tag: category
+        value: feeds
       triggers:
       - uuid: 5c30f1ac7e51428a8c2fd2c5d8954914
         name: 'Blocklist Watch: Missing feeds'
-        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feeds.missing)>0
+        event_name: 'Blocklist Watch: Missing feeds: {{ITEM.VALUE}.regsub("(.*)", \1)}'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feeds.missing.names)<>"none"
+        opdata: 'Now: {{ITEM.LASTVALUE}.regsub("(.*)", \1)}'
         priority: HIGH
         description: One or more required feeds are missing.
         tags:

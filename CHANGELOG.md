@@ -9,6 +9,7 @@
 - `blocklist-config.maximum.json` now enables `established_bypass`, so wrongly listed sites such as GitHub stay reachable from the host and its containers.
 - Changing `established_bypass` no longer needs `--rebuild`: the next apply updates the rule in place.
 - The updater warns when `established_bypass` is off and a list blocks one of the servers feeds are downloaded from.
+- Downloads are saved before the firewall is updated, so a run that is killed or fails midway no longer loses them.
 
 ## 0.1.0 — initial public release candidate
 

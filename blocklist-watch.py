@@ -277,6 +277,7 @@ def exclusions(c):
 @contextmanager
 def state_db(c, dry=False):
     """One writer for refresh/apply; SQLite transaction held over nft operation.
+    Downloads are committed before that, see save_downloads().
     Crash between nft commit and DB commit is recovered by reading live sets next run.
     On Windows the same SQLite locking protects persistent cache operations.
     """
@@ -313,6 +314,18 @@ def load_cache(conn):
 
 def save_cache(conn, name, payload, meta):
     conn.execute('INSERT OR REPLACE INTO feeds VALUES (?, ?, ?)', (name, payload, json.dumps(meta)))
+
+
+def save_downloads(conn):
+    """Commit downloads before the firewall work, then take the write lock again.
+
+    Loading the lists into nftables is the slowest and most memory-hungry step.
+    If it fails or the process is killed, the downloads must not be lost with it.
+    Another writer may get in between, so return the cache as it is now.
+    """
+    conn.commit()
+    conn.execute('BEGIN IMMEDIATE')
+    return load_cache(conn)
 
 
 def event(conn, action, details):
@@ -823,6 +836,7 @@ def main():
             return 0
         if a.command == 'refresh':
             refresh_cache(conn, cache, c, a.force)
+            cache = save_downloads(conn)
         total, sources, issues, safe = desired(cache, c)
         summary = report(total, sources, cache, c, issues, safe)
         if a.command == 'refresh' and not c['established_bypass']:

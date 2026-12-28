@@ -4,6 +4,8 @@ import importlib.util
 import ipaddress
 import json
 from pathlib import Path
+import sqlite3
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -97,6 +99,22 @@ class FeedTests(unittest.TestCase):
                 self.assertTrue(summary['feeds'][name]['included'])
         self.assertTrue(all(f['stale'] for f in self.report(checked=NOW+3600)['feeds'].values()))
         self.assertTrue(all(f['stale'] for f in self.report(checked=None)['feeds'].values()))
+
+    def test_downloads_survive_a_later_crash(self):
+        snapshot = (json.dumps({'1': {'4': [], '6': []}}), {'published': NOW, 'checked': NOW, 'records': 1, 'error': None})
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory, 'config.json')
+            config.write_text(json.dumps({'state_dir': 'state'}))
+            # MemoryError is not handled anywhere, so it ends the run like a crash.
+            with patch.object(w.sys, 'argv', ['blocklist-watch.py', 'refresh', '--config', str(config)]), \
+                    patch.object(w, 'refresh_one', side_effect=lambda name, *_: (name, *snapshot, 'updated')), \
+                    patch.object(w, 'log'), patch.object(w, 'desired', side_effect=MemoryError):
+                with self.assertRaises(MemoryError):
+                    w.main()
+            db = sqlite3.connect(Path(directory, 'state', 'blocklist-watch.db'))
+            saved = {name for name, in db.execute('SELECT name FROM feeds')}
+            db.close()
+        self.assertEqual(saved, set(w.selection(w.DEFAULT)[0]))
 
     def test_blocked_feed_servers(self):
         addresses = {'raw.githubusercontent.com': ['11.0.0.1', '11.0.0.2', '2001:4860::1'], 'lists.blocklist.de': ['11.0.0.9']}

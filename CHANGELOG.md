@@ -18,6 +18,8 @@
 - Zabbix alerts name the failed, stale or missing feeds. Import the template again after updating the scripts.
 - `history` keeps download errors, also when the firewall update fails afterwards.
 - New `blocklist-restore.service` loads the firewall from the saved lists right after boot instead of after the first scheduled update. Install all units again and enable it.
+- Added the `.gitignore` the documentation already described, so that the local configuration, saved lists and benchmark results cannot be committed by accident.
+- Files always use Linux line endings, and the documentation covers running from a git clone.
 
 ## 0.1.0 — initial public release candidate
 

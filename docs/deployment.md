@@ -86,6 +86,33 @@ Timers are persistent and may activate earlier if a missed calendar event is eli
 
 After a reboot, `blocklist-restore.service` loads the firewall from the saved lists. It waits for neither the network nor downloads, but it does not hold up the network either, so there is a short time without the blocklists while the system starts. The updater and the collector wait until it has finished. If it fails, the scheduled updater restores the firewall instead. Keep an independent baseline firewall. The unit expects the default `state_dir`; adjust its `ConditionPathExists` if you changed that.
 
+## Run from a git clone
+
+The installed directory can also be a git clone, so that an update is a `git pull`. Keep the clone owned by root: the timers run this code as root, so anyone who can change it can become root. The local configuration and the saved lists live inside the clone and are ignored by Git.
+
+To replace a copied installation, stop the timers and wait for running jobs as described in the next section. Then:
+
+```bash
+sudo mv /usr/local/blocklist-watch /usr/local/blocklist-watch.old
+sudo git clone https://github.com/KacperK-git/blocklist-watch.git /usr/local/blocklist-watch
+sudo cp -a /usr/local/blocklist-watch.old/blocklist-config.json /usr/local/blocklist-watch.old/blocklist-watch-state /usr/local/blocklist-watch/
+cd /usr/local/blocklist-watch
+sudo python3 blocklist-watch.py sync --apply
+```
+
+Install and enable the units as described above, and delete the `.old` directory once everything works.
+
+To update later:
+
+```bash
+cd /usr/local/blocklist-watch
+sudo git pull --ff-only
+sudo install -o root -g root -m 0644 systemd/blocklist-*.service systemd/blocklist-*.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start blocklist-watch.service
+sudo systemctl start blocklist-health.service
+```
+
 ## Upgrade an existing installation
 
 Do not reinstall configuration, reset the database or recreate the table to upgrade the Python code. Stop timers and allow any running jobs to finish before copying code. Use `systemctl status` to check that neither oneshot is still executing.

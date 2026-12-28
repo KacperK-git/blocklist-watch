@@ -1,0 +1,11 @@
+# Local configuration (can contain your management IPs) and saved lists
+/blocklist-config.json
+/blocklist-watch-state/
+
+# Benchmark results
+/blocklist-bench-*/
+
+# Python and editors
+__pycache__/
+.idea/
+.vscode/

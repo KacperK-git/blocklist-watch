@@ -196,15 +196,17 @@ DEFAULT = dict(profile='standard', priority=-11,
                timeout=30, nft_timeout=180, workers=4,
                max_ipv4_percent=2.0, max_ipv6_percent=0.01,
                max_elements=1000000, max_record_growth=4.0, min_record_fraction=0.25)
-# Poll interval / freshness warning threshold (seconds). Age never expires
-# a validated snapshot or prevents firewall updates.
+# Poll interval / longest time without a successful check before a feed counts
+# as stale (seconds): at least two missed checks. Publication age is reported but
+# is not a fault, because providers can go days without changing a list. Neither
+# age expires a validated snapshot or prevents firewall updates.
 FEEDS = {
-    'spamhaus4': ('https://www.spamhaus.org/drop/drop_v4.json', 'spamhaus4', 86400, 259200),
-    'spamhaus6': ('https://www.spamhaus.org/drop/drop_v6.json', 'spamhaus6', 86400, 259200),
+    'spamhaus4': ('https://www.spamhaus.org/drop/drop_v4.json', 'spamhaus4', 86400, 180000),
+    'spamhaus6': ('https://www.spamhaus.org/drop/drop_v6.json', 'spamhaus6', 86400, 180000),
     **{f'firehol{n}': (RAW + f'firehol/blocklist-ipsets/master/firehol_level{n}.netset', 'plain',
-                       10800 if n == 2 else 21600, 259200 if n == 1 else 172800)
+                       10800 if n == 2 else 21600, 28800 if n == 2 else 50400)
        for n in range(1, 5)},
-    'ipsum': (RAW + 'stamparm/ipsum/master/ipsum.txt', 'ipsum', 86400, 172800),
+    'ipsum': (RAW + 'stamparm/ipsum/master/ipsum.txt', 'ipsum', 86400, 180000),
     'blocklist_de': ('https://lists.blocklist.de/lists/all.txt', 'plain', 1800, 21600),
 }
 
@@ -370,13 +372,11 @@ def parse_snapshot(data, kind, headers, old, c):
         raise ValueError('feed publication timestamp unavailable')
     if stamp.timestamp() > time.time() + 300:
         raise ValueError('feed publication timestamp is in the future')
-    if old and 'published' in old and stamp.timestamp() < old['published']:
-        raise ValueError('feed publication timestamp moved backwards')
     return json.dumps(variants, separators=(',', ':')), valid, stamp.timestamp(), basis, meta.get('copyright')
 
 
 def refresh_one(name, old_row, c, force):
-    url, kind, poll, max_age = FEEDS[name]
+    url, kind, poll, _ = FEEDS[name]
     payload, old = old_row if old_row else ('', {})
     now = time.time()
     due = (now - old.get('checked', 0) >= poll - 300 or old.get('error'))
@@ -388,9 +388,7 @@ def refresh_one(name, old_row, c, force):
         return name, payload, old, 'cached (not due)'
     t = time.perf_counter()
     try:
-        # Bypass conditional requests when the cached publication is stale.
-        request_meta = old if now - old.get('published', 0) <= max_age else {}
-        data, headers = http_get(url, request_meta, c['timeout'])
+        data, headers = http_get(url, old, c['timeout'])
         if data is None:
             if not payload or 'published' not in old:
                 raise ValueError('HTTP 304 without a validated cached snapshot')
@@ -403,14 +401,15 @@ def refresh_one(name, old_row, c, force):
                     'etag': headers.get('etag'), 'last_modified': headers.get('last-modified')}
             return name, payload, meta, f'identical body ({time.perf_counter()-t:.3f}s)'
         payload_new, records, pub, basis, copyright_text = parse_snapshot(data, kind, headers, old, c)
-        # Old publication timestamps are warnings, never rejection reasons.
-        age = time.time() - pub
-        warning = (f' | STALE: published {timestamp(pub)}, age {age/3600:.2f}h '
-                   f'> warning threshold {max_age/3600:.0f}h; accepted' if age > max_age else '')
+        if payload and pub < old.get('published', 0):
+            # Provider mirrors are not always in step. Never go back to an older
+            # version, but the provider did answer, so the check succeeded.
+            meta = {**old, 'checked': time.time(), 'error': None}
+            return name, payload, meta, f'older copy served (published {timestamp(pub)}); kept newer snapshot ({time.perf_counter()-t:.3f}s)'
         meta = dict(checked=time.time(), published=pub, basis=basis, sha256=digest,
                     etag=headers.get('etag'), last_modified=headers.get('last-modified'),
                     records=records, bytes=len(data), copyright=copyright_text, error=None)
-        return name, payload_new, meta, f'updated ({records:,} records, {time.perf_counter()-t:.3f}s)' + warning
+        return name, payload_new, meta, f'updated ({records:,} records, published {timestamp(pub)}, {time.perf_counter()-t:.3f}s)'
     except (OSError, ValueError, TypeError, OverflowError) as exc:
         meta = {**old, 'error': str(exc), 'attempted': time.time()}
         return name, payload, meta, 'ERROR: ' + str(exc)
@@ -439,7 +438,7 @@ def desired(cache, c):
             missing.append(n)
             issues.append(n + ': no validated snapshot')
             continue
-        # Retain validated data even after the freshness warning threshold.
+        # Retain validated data even when the feed is stale.
         ranges = decode_ranges(json.loads(payload)[str(score if n == 'ipsum' else 1)])
         clean = {v: subtract(ranges[v], allow[v]) for v in (4, 6)}
         sources[n] = clean
@@ -675,14 +674,18 @@ def report(total, sources, cache, c, issues, safe):
     for n in names:
         _, meta = cache.get(n, ('', {}))
         age = time.time() - meta['published'] if 'published' in meta else None
-        stale = age is not None and age > FEEDS[n][3]
+        checked = time.time() - meta['checked'] if meta.get('checked') else None
+        # A check in the future means the clock moved back, which also stops polling.
+        stale = age is not None and (checked is None or not -300 <= checked <= FEEDS[n][3])
         if stale:
-            summary['warnings'].append(f'{n}: stale ({age/3600:.2f}h > {FEEDS[n][3]/3600:.0f}h); validated snapshot retained')
+            detail = 'never checked' if checked is None else f'last successful check {checked/3600:.2f}h ago, limit {FEEDS[n][3]/3600:.0f}h'
+            summary['warnings'].append(f'{n}: stale ({detail}); validated snapshot retained')
         if age is not None and age < -300:
             summary['warnings'].append(f'{n}: cached publication timestamp is ahead of local clock; retained')
-        info = {'stale': stale, 'max_age_hours': FEEDS[n][3]/3600, 'included': n in sources, 'records': meta.get('records'), 'error': meta.get('error'),
+        info = {'stale': stale, 'max_check_age_hours': FEEDS[n][3]/3600, 'included': n in sources, 'records': meta.get('records'), 'error': meta.get('error'),
                 'published': timestamp(meta['published']) if 'published' in meta else None,
                 'age_hours': round(age/3600, 3) if age is not None else None,
+                'check_age_hours': round(checked/3600, 3) if checked is not None else None,
                 'last_checked': timestamp(meta['checked']) if 'checked' in meta else None,
                 'timestamp_basis': meta.get('basis'), 'attribution': meta.get('copyright'),
                 'last_attempted': timestamp(max(meta.get('attempted', 0), meta.get('checked', 0))) if meta.get('attempted') or meta.get('checked') else None}
@@ -711,8 +714,8 @@ def show(summary, as_json):
     else:
         print(f"Profile: {summary['profile']} | layout: {summary['layout']} | IPsum >= {summary['ipsum_min']}")
         for name, info in summary['feeds'].items():
-            age = info['age_hours']
-            print(f"  {name:13} age {str(age)+'h' if age is not None else 'unknown':>10} | {'included' if info['included'] else 'excluded'} | {info['records']} records" + (f" | {info['error']}" if info['error'] else ''))
+            published_ago, checked_ago = (f'{x:.1f}h ago' if x is not None else 'unknown' for x in (info['age_hours'], info['check_age_hours']))
+            print(f"  {name:13} published {published_ago:>11} | checked {checked_ago:>10} | {'included' if info['included'] else 'excluded'} | {info['records']} records" + (f" | {info['error']}" if info['error'] else ''))
         for v, info in summary['coverage'].items():
             print(f"  IPv{v}: {info['addresses']:,} addresses | {info['intervals']:,} elements ({info['single_ips']:,} hosts, {info['multi_address_ranges']:,} ranges)")
         print('  Total logical elements:', f"{sum(x['intervals'] for x in summary['coverage'].values()):,}")

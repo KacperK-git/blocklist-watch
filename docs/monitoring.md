@@ -29,7 +29,7 @@ In the Zabbix web interface:
 
 The supplied export uses Zabbix 7.0 format and was imported successfully during development. Test compatibility on your specific server version. Existing host-level items with matching keys may be adopted by the template and have their settings updated; review any conflicts before deleting items. No production host names or IDs are included.
 
-The template provides 37 items (one master, 36 dependent), 12 triggers, three value maps and six graphs. It monitors per-feed age, overall health, synchronization, updater status, coverage and cumulative counters. Exact IPv6 address counts are stored as text to avoid overflow. Add its graphs/item-value widgets to your host dashboard.
+The template provides 37 items (one master, 36 dependent), 20 triggers, three value maps and six graphs. It monitors per-feed publication age, overall health, synchronization, updater status, coverage and cumulative counters. Exact IPv6 address counts are stored as text to avoid overflow. Add its graphs/item-value widgets to your host dashboard.
 
 ## Health values
 
@@ -49,10 +49,16 @@ The template provides 37 items (one master, 36 dependent), 12 triggers, three va
 | `{$BLOCKLIST.UPDATE.MAXAGE}` | 4500 seconds (75 min) |
 | `{$BLOCKLIST.METRICS.MAXAGE}` | 2400 seconds (40 min) |
 | `{$BLOCKLIST.NODATA}` | 5m |
+| `{$BLOCKLIST.PUBLISHED.MAXAGE}` | 336 hours (14 days) |
 
 The metrics timestamp trigger catches stale file contents even if the agent keeps reading them. The no-data trigger catches failed polling. The collector has its own hard-coded 75-minute heartbeat health threshold; changing the Zabbix macro alone does not change it.
 
-A stale feed warning does not remove validated addresses. Publication age may grow even when a provider returns HTTP 304 or an identical body. Investigate provider logs and metadata before changing staleness thresholds.
+Two different ages are reported for each feed:
+
+- `check_age_hours` is the time since the last successful check. When it exceeds `max_check_age_hours` the feed is stale, which raises a warning: the updater is not getting through to that provider. See the updater journal for the reason.
+- `age_hours` is the time since the provider last published. It keeps growing while a provider returns HTTP 304 or an identical body, and that is normal. Only an information event is raised, after `{$BLOCKLIST.PUBLISHED.MAXAGE}`, so that a discontinued feed does not go unnoticed.
+
+Neither removes validated addresses.
 
 ## Safe alert test
 

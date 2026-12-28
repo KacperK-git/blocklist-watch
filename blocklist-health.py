@@ -77,7 +77,7 @@ def collect(base, heartbeat):
             missing = age is None
             stale = not missing and (f['stale'] or age < -300/3600)
             failed = bool(f['error'])
-            m['feeds']['items'][name] = {'age_hours':age, 'max_age_hours':f['max_age_hours'], 'included':int(f['included']), 'records':f['records'], 'failed':int(failed), 'stale':int(stale), 'missing':int(missing)}
+            m['feeds']['items'][name] = {'age_hours':age, 'check_age_hours':f['check_age_hours'], 'max_check_age_hours':f['max_check_age_hours'], 'included':int(f['included']), 'records':f['records'], 'failed':int(failed), 'stale':int(stale), 'missing':int(missing)}
             for key, value in [('total',1),('failed',failed),('stale',stale),('missing',missing)]:
                 m['feeds'][key] += int(value)
         v4, v6 = d['coverage']['4'], d['coverage']['6']

@@ -104,15 +104,16 @@ flowchart TD
 
 The kernel performs source-address matching; Python is not in the packet-processing path. `input_guard` is always installed and `forward_guard` is optional. No output hook is created. When established bypass is disabled, incoming replies from listed public addresses can be dropped, including replies to locally initiated or container-initiated connections. Chain policy is `accept`, so other firewall chains still apply their own policy; the `drop` verdict terminates processing of a matching packet.
 
-Each feed has its own check interval (not all feeds are fetched on every timer tick). The updater accepts valid stale snapshots even on first download; it rejects empty, malformed, missing-timestamp, rollback or suspicious record-count changes. A previously valid snapshot survives failed downloads, but valid newer data replaces it, so delisted IPs are removed. A missing required initial snapshot, excessive coverage or an empty union prevents deployment. Publication age is not reset by HTTP 304 or identical bodies.
+Each feed has its own check interval (not all feeds are fetched on every timer tick). The updater accepts valid snapshots however long ago they were published; it rejects empty, malformed or missing-timestamp downloads and suspicious record-count changes. If a provider serves an older version than the cached one, the newer snapshot is kept. A previously valid snapshot survives failed downloads, but valid newer data replaces it, so delisted IPs are removed. A missing required initial snapshot, excessive coverage or an empty union prevents deployment.
 
-| Feed | Nominal poll interval | Stale warning |
+A feed is **stale** when it has gone too long without a successful check, which allows for at least two missed checks. HTTP 304 and identical bodies count as successful checks. How long ago the provider published is reported separately and is not a fault: some lists, notably Spamhaus DROP, can go days without a new version.
+
+| Feed | Nominal poll interval | Stale without a successful check for |
 |---|---:|---:|
-| Spamhaus DROP v4/v6 | 24h | 72h |
-| FireHOL 1 | 6h | 72h |
-| FireHOL 2 | 3h | 48h |
-| FireHOL 3/4 | 6h | 48h |
-| IPsum | 24h | 48h |
+| Spamhaus DROP v4/v6 | 24h | 50h |
+| FireHOL 1/3/4 | 6h | 14h |
+| FireHOL 2 | 3h | 8h |
+| IPsum | 24h | 50h |
 | Blocklist.de | 30m | 6h |
 
 The five-minute tolerance prevents an otherwise due download from missing an entire timer cycle. A separate one-hour minimum for Spamhaus applies even to forced requests. Failed feeds are retried on later invocations, subject to this minimum. These are local scheduling choices, not promises of upstream publication frequency.

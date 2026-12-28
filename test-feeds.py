@@ -49,16 +49,54 @@ class FeedTests(unittest.TestCase):
         self.assertTrue(meta['error'])
         self.assertIn('ERROR', msg)
 
-    def test_stale_snapshot_accepted_and_rollback_rejected(self):
+    def test_old_publication_accepted_and_older_copy_ignored(self):
         published = NOW-4*86400
         body = (json.dumps({'cidr':'11.0.0.1/32'})+'\n'+json.dumps({'timestamp':published,'copyright':'synthetic test'})+'\n').encode()
         with patch.object(w.time, 'time', return_value=NOW), patch.object(w, 'http_get', return_value=(body, {})):
             _, payload, meta, msg = w.refresh_one('spamhaus4', None, w.DEFAULT, False)
             self.assertTrue(payload)
             self.assertEqual(meta['published'], published)
-            self.assertIn('STALE', msg)
-            with self.assertRaisesRegex(ValueError, 'backwards'):
-                w.parse_snapshot(body, 'spamhaus4', {}, {'published':published+1}, w.DEFAULT)
+            self.assertIn('updated', msg)
+            newer = {**meta, 'published': published+1, 'checked': NOW-86400, 'sha256': 'different', 'error': 'earlier failure'}
+            _, payload, meta, msg = w.refresh_one('spamhaus4', ('newer payload', newer), w.DEFAULT, False)
+        self.assertEqual(payload, 'newer payload')
+        self.assertEqual(meta, {**newer, 'checked': NOW, 'error': None})
+        self.assertIn('older copy served', msg)
+
+    def test_old_publication_still_sends_conditional_request(self):
+        old = {'checked': NOW-86400, 'published': NOW-30*86400, 'last_modified': 'synthetic'}
+        with patch.object(w.time, 'time', return_value=NOW), patch.object(w, 'http_get', return_value=(None, {})) as get:
+            w.refresh_one('spamhaus6', ('cached', old), w.DEFAULT, False)
+        self.assertEqual(get.call_args.args[1], old)
+
+    def report(self, **changes):
+        payload = json.dumps({score: {'4': [[184549377, 184549377]], '6': []} for score in ('1', '2')})
+        meta = {'published': NOW-3600, 'checked': NOW-60, 'records': 1, 'error': None, **changes}
+        config = {**w.DEFAULT, 'profile': 'maximum'}
+        cache = {name: (payload, meta) for name in w.FEEDS}
+        with patch.object(w.time, 'time', return_value=NOW):
+            total, sources, issues, safe = w.desired(cache, config)
+            self.assertTrue(safe)
+            return w.report(total, sources, cache, config, issues, safe)
+
+    def test_unchanged_upstream_is_not_stale(self):
+        summary = self.report(published=NOW-30*86400)
+        self.assertEqual(summary['warnings'], [])
+        for name, info in summary['feeds'].items():
+            with self.subTest(feed=name):
+                self.assertFalse(info['stale'])
+                self.assertEqual(info['age_hours'], 720)
+
+    def test_stale_after_missed_checks(self):
+        for name, (_, _, poll, limit) in w.FEEDS.items():
+            with self.subTest(feed=name):
+                self.assertGreaterEqual(limit, 2*poll)
+                self.assertFalse(self.report(checked=NOW-limit)['feeds'][name]['stale'])
+                summary = self.report(checked=NOW-limit-1, error='synthetic failure')
+                self.assertTrue(summary['feeds'][name]['stale'])
+                self.assertTrue(summary['feeds'][name]['included'])
+        self.assertTrue(all(f['stale'] for f in self.report(checked=NOW+3600)['feeds'].values()))
+        self.assertTrue(all(f['stale'] for f in self.report(checked=None)['feeds'].values()))
 
     def test_exclusions(self):
         allow = w.exclusions(w.DEFAULT)

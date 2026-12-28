@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A feed is now stale when it has gone too long without a successful check, not when the provider has not published recently. Publication age is still reported and raises only an information event in Zabbix, after 14 days.
+- Conditional requests are used for every scheduled check again, including feeds published long ago.
+- An older version served by a provider is ignored instead of being treated as a failed download.
+- Metrics: `max_age_hours` is replaced by `check_age_hours` and `max_check_age_hours`. Update the watcher and the health collector together, then re-import the Zabbix template.
+
 ## 0.1.0 — initial public release candidate
 
 - Hybrid IPv4/IPv6 source-address blocklists, four profiles and independent provider polling.

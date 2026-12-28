@@ -584,7 +584,8 @@ zabbix_export:
         name: 'Blocklist Watch: Stale feeds'
         expression: last(/Blocklist Watch by Zabbix agent/blocklist.feeds.stale)>0
         priority: WARNING
-        description: One or more validated snapshots exceed their freshness warning threshold. They remain included.
+        description: One or more feeds have gone too long without a successful check (at least two missed checks). Cached
+          entries remain active.
         tags:
         - tag: scope
           value: notice
@@ -770,7 +771,8 @@ zabbix_export:
       trends: 365d
       value_type: FLOAT
       units: '!h'
-      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      description: Hours since the provider last published this feed. High values are normal for lists that rarely change.
+        Missing or excluded feeds may have no age; such values are discarded.
       preprocessing:
       - type: JSONPATH
         parameters:
@@ -787,6 +789,18 @@ zabbix_export:
         value: blocklist
       - tag: category
         value: feeds
+      triggers:
+      - uuid: 1335b07fb4b14c09a2e217cc37304290
+        name: 'Blocklist Watch: Spamhaus IPv4 has not published for a long time'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feed.spamhaus4.age)>{$BLOCKLIST.PUBLISHED.MAXAGE}
+        priority: INFO
+        description: No new version from this provider for longer than expected. If no download problem is reported, check
+          whether the feed was discontinued. Cached entries remain active.
+        tags:
+        - tag: scope
+          value: notice
+        - tag: component
+          value: blocklist
     - uuid: c121ed9393704ea494ed91339a11f265
       name: 'Blocklist Watch: Spamhaus IPv6 feed age'
       type: DEPENDENT
@@ -796,7 +810,8 @@ zabbix_export:
       trends: 365d
       value_type: FLOAT
       units: '!h'
-      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      description: Hours since the provider last published this feed. High values are normal for lists that rarely change.
+        Missing or excluded feeds may have no age; such values are discarded.
       preprocessing:
       - type: JSONPATH
         parameters:
@@ -813,6 +828,18 @@ zabbix_export:
         value: blocklist
       - tag: category
         value: feeds
+      triggers:
+      - uuid: 2e09da1952374b28ab2418598fbb21ca
+        name: 'Blocklist Watch: Spamhaus IPv6 has not published for a long time'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feed.spamhaus6.age)>{$BLOCKLIST.PUBLISHED.MAXAGE}
+        priority: INFO
+        description: No new version from this provider for longer than expected. If no download problem is reported, check
+          whether the feed was discontinued. Cached entries remain active.
+        tags:
+        - tag: scope
+          value: notice
+        - tag: component
+          value: blocklist
     - uuid: 40e0c4adca5b4a6781219d3fc7c1b2eb
       name: 'Blocklist Watch: FireHOL Level 1 feed age'
       type: DEPENDENT
@@ -822,7 +849,8 @@ zabbix_export:
       trends: 365d
       value_type: FLOAT
       units: '!h'
-      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      description: Hours since the provider last published this feed. High values are normal for lists that rarely change.
+        Missing or excluded feeds may have no age; such values are discarded.
       preprocessing:
       - type: JSONPATH
         parameters:
@@ -839,6 +867,18 @@ zabbix_export:
         value: blocklist
       - tag: category
         value: feeds
+      triggers:
+      - uuid: d35bc0102c5945aab0c47d50a3ae4bfb
+        name: 'Blocklist Watch: FireHOL Level 1 has not published for a long time'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feed.firehol1.age)>{$BLOCKLIST.PUBLISHED.MAXAGE}
+        priority: INFO
+        description: No new version from this provider for longer than expected. If no download problem is reported, check
+          whether the feed was discontinued. Cached entries remain active.
+        tags:
+        - tag: scope
+          value: notice
+        - tag: component
+          value: blocklist
     - uuid: d74a1b81b29c44069b3a28dd499b9437
       name: 'Blocklist Watch: FireHOL Level 2 feed age'
       type: DEPENDENT
@@ -848,7 +888,8 @@ zabbix_export:
       trends: 365d
       value_type: FLOAT
       units: '!h'
-      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      description: Hours since the provider last published this feed. High values are normal for lists that rarely change.
+        Missing or excluded feeds may have no age; such values are discarded.
       preprocessing:
       - type: JSONPATH
         parameters:
@@ -865,6 +906,18 @@ zabbix_export:
         value: blocklist
       - tag: category
         value: feeds
+      triggers:
+      - uuid: 7c28f4a3c9f8439ba67f57e171d4c1db
+        name: 'Blocklist Watch: FireHOL Level 2 has not published for a long time'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feed.firehol2.age)>{$BLOCKLIST.PUBLISHED.MAXAGE}
+        priority: INFO
+        description: No new version from this provider for longer than expected. If no download problem is reported, check
+          whether the feed was discontinued. Cached entries remain active.
+        tags:
+        - tag: scope
+          value: notice
+        - tag: component
+          value: blocklist
     - uuid: ccf734ba80104edb98128a0066357919
       name: 'Blocklist Watch: FireHOL Level 3 feed age'
       type: DEPENDENT
@@ -874,7 +927,8 @@ zabbix_export:
       trends: 365d
       value_type: FLOAT
       units: '!h'
-      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      description: Hours since the provider last published this feed. High values are normal for lists that rarely change.
+        Missing or excluded feeds may have no age; such values are discarded.
       preprocessing:
       - type: JSONPATH
         parameters:
@@ -891,6 +945,18 @@ zabbix_export:
         value: blocklist
       - tag: category
         value: feeds
+      triggers:
+      - uuid: ca83c2efc9ca49e6a022386cc72246b3
+        name: 'Blocklist Watch: FireHOL Level 3 has not published for a long time'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feed.firehol3.age)>{$BLOCKLIST.PUBLISHED.MAXAGE}
+        priority: INFO
+        description: No new version from this provider for longer than expected. If no download problem is reported, check
+          whether the feed was discontinued. Cached entries remain active.
+        tags:
+        - tag: scope
+          value: notice
+        - tag: component
+          value: blocklist
     - uuid: e29646c2eed34a50bd297bb2dc4e7c51
       name: 'Blocklist Watch: FireHOL Level 4 feed age'
       type: DEPENDENT
@@ -900,7 +966,8 @@ zabbix_export:
       trends: 365d
       value_type: FLOAT
       units: '!h'
-      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      description: Hours since the provider last published this feed. High values are normal for lists that rarely change.
+        Missing or excluded feeds may have no age; such values are discarded.
       preprocessing:
       - type: JSONPATH
         parameters:
@@ -917,6 +984,18 @@ zabbix_export:
         value: blocklist
       - tag: category
         value: feeds
+      triggers:
+      - uuid: b24fcafb51a34649b8537b35769f339c
+        name: 'Blocklist Watch: FireHOL Level 4 has not published for a long time'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feed.firehol4.age)>{$BLOCKLIST.PUBLISHED.MAXAGE}
+        priority: INFO
+        description: No new version from this provider for longer than expected. If no download problem is reported, check
+          whether the feed was discontinued. Cached entries remain active.
+        tags:
+        - tag: scope
+          value: notice
+        - tag: component
+          value: blocklist
     - uuid: 0c007b58288a4747967af576199a64a5
       name: 'Blocklist Watch: IPsum feed age'
       type: DEPENDENT
@@ -926,7 +1005,8 @@ zabbix_export:
       trends: 365d
       value_type: FLOAT
       units: '!h'
-      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      description: Hours since the provider last published this feed. High values are normal for lists that rarely change.
+        Missing or excluded feeds may have no age; such values are discarded.
       preprocessing:
       - type: JSONPATH
         parameters:
@@ -943,6 +1023,18 @@ zabbix_export:
         value: blocklist
       - tag: category
         value: feeds
+      triggers:
+      - uuid: d7d1ad1b51ff416597635ce4a7ef37f7
+        name: 'Blocklist Watch: IPsum has not published for a long time'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feed.ipsum.age)>{$BLOCKLIST.PUBLISHED.MAXAGE}
+        priority: INFO
+        description: No new version from this provider for longer than expected. If no download problem is reported, check
+          whether the feed was discontinued. Cached entries remain active.
+        tags:
+        - tag: scope
+          value: notice
+        - tag: component
+          value: blocklist
     - uuid: 6d0414c466f44df988952e260df783d8
       name: 'Blocklist Watch: Blocklist.de feed age'
       type: DEPENDENT
@@ -952,7 +1044,8 @@ zabbix_export:
       trends: 365d
       value_type: FLOAT
       units: '!h'
-      description: Publication age in hours. Missing or excluded feeds may have no age; such values are discarded.
+      description: Hours since the provider last published this feed. High values are normal for lists that rarely change.
+        Missing or excluded feeds may have no age; such values are discarded.
       preprocessing:
       - type: JSONPATH
         parameters:
@@ -969,6 +1062,18 @@ zabbix_export:
         value: blocklist
       - tag: category
         value: feeds
+      triggers:
+      - uuid: 1c6327798ad641e5bf0cb0201b54e4c6
+        name: 'Blocklist Watch: Blocklist.de has not published for a long time'
+        expression: last(/Blocklist Watch by Zabbix agent/blocklist.feed.blocklist_de.age)>{$BLOCKLIST.PUBLISHED.MAXAGE}
+        priority: INFO
+        description: No new version from this provider for longer than expected. If no download problem is reported, check
+          whether the feed was discontinued. Cached entries remain active.
+        tags:
+        - tag: scope
+          value: notice
+        - tag: component
+          value: blocklist
     - uuid: e727588816574044ab1cd9e82c64cfca
       name: 'Blocklist Watch: Blocked IPv6 addresses'
       type: DEPENDENT
@@ -1124,6 +1229,9 @@ zabbix_export:
     - macro: '{$BLOCKLIST.NODATA}'
       value: 5m
       description: Time without a valid metrics timestamp sample.
+    - macro: '{$BLOCKLIST.PUBLISHED.MAXAGE}'
+      value: '336'
+      description: Hours since a provider last published before an information event is raised (336 = 14 days).
     valuemaps:
     - uuid: 001a8da4fa8740c3a7ec0ddd64a9c0d8
       name: Blocklist Watch Health

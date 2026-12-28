@@ -96,6 +96,36 @@ class FeedTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'oversized'):
                 w.http_get('https://feed.invalid/', {}, 30)
 
+    def test_size_change_needs_confirmation(self):
+        headers = {'last-modified': formatdate(NOW-60, usegmt=True)}
+        for records, accepted in [(24, False), (25, True), (400, True), (401, False)]:
+            body = ''.join(f'11.0.{i // 256}.{i % 256}\n' for i in range(records)).encode()
+            old = {'checked': NOW-60, 'published': NOW-86400, 'records': 100}
+            with self.subTest(records=records), patch.object(w.time, 'time', return_value=NOW), \
+                    patch.object(w, 'http_get', return_value=(body, headers)):
+                _, payload, meta, _ = w.refresh_one('blocklist_de', ('cached', old), w.DEFAULT, True)
+                self.assertEqual(payload != 'cached', accepted)
+                if not accepted:
+                    self.assertIn('refresh --accept-size blocklist_de', meta['error'])
+                    self.assertEqual(meta['records'], 100)
+                    _, payload, meta, _ = w.refresh_one('blocklist_de', (payload, meta), w.DEFAULT, True, True)
+                self.assertNotEqual(payload, 'cached')
+                self.assertIsNone(meta['error'])
+                self.assertEqual(meta['records'], records)
+
+    def test_accept_size_only_affects_the_named_feed(self):
+        calls = {}
+
+        def refresh_one(name, row, c, force, accept_size=False):
+            calls[name] = (force, accept_size)
+            return name, *row, 'synthetic'
+
+        cache = {name: ('cached', {}) for name in w.FEEDS}
+        with patch.object(w, 'refresh_one', side_effect=refresh_one), patch.object(w, 'log'):
+            w.refresh_cache(None, cache, w.DEFAULT, accept_size=['firehol2'])
+        self.assertEqual(calls.pop('firehol2'), (True, True))
+        self.assertEqual(set(calls.values()), {(False, False)})
+
     def test_unexpected_error_is_recorded(self):
         for error in (RuntimeError('synthetic'), TimeoutError()):
             with self.subTest(error=error), patch.object(w, 'http_get', side_effect=error):

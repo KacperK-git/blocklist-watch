@@ -390,7 +390,7 @@ def decode_ranges(obj):
     return {v: [tuple(pair) for pair in obj[str(v)]] for v in (4, 6)}
 
 
-def parse_snapshot(data, kind, headers, old, c):
+def parse_snapshot(data, kind, headers):
     text = data.decode('utf-8-sig')
     groups, valid, invalid, samples, meta = parse(text, kind)
     if invalid or not valid:
@@ -400,11 +400,6 @@ def parse_snapshot(data, kind, headers, old, c):
     # Keep the existing SQLite payload structure; score 3 is no longer generated.
     variants = {str(score): encode_ranges({v: intervals(nets, v) for v in (4, 6)})
                 for score, nets in groups.items()}
-    # Validate population changes before replacing last-known-good data.
-    if old and old.get('records'):
-        ratio = valid / old['records']
-        if not c['min_record_fraction'] <= ratio <= c['max_record_growth']:
-            raise ValueError(f'feed record count changed unexpectedly ({ratio:.2f}x)')
     stamp = published(meta)
     basis = 'embedded'
     if stamp is None and headers.get('last-modified'):
@@ -417,14 +412,15 @@ def parse_snapshot(data, kind, headers, old, c):
     return json.dumps(variants, separators=(',', ':')), valid, stamp.timestamp(), basis, meta.get('copyright')
 
 
-def refresh_one(name, old_row, c, force):
+def refresh_one(name, old_row, c, force, accept_size=False):
     url, kind, poll, _ = FEEDS[name]
     payload, old = old_row if old_row else ('', {})
     now = time.time()
     due = (now - old.get('checked', 0) >= poll - 300 or old.get('error'))
     # Enforce provider minimum even for forced or failed requests.
-    if name.startswith('spamhaus') and now - max(old.get('attempted', 0), old.get('checked', 0)) < 3600:
-        return name, payload, old, 'cached (Spamhaus one-hour minimum)'
+    last = max(old.get('attempted', 0), old.get('checked', 0))
+    if name.startswith('spamhaus') and now - last < 3600:
+        return name, payload, old, f'cached (Spamhaus one-hour minimum, next check possible from {timestamp(last + 3600)})'
     # Failed downloads retry on the next timer tick, not in a tight loop.
     if not force and not due:
         return name, payload, old, 'cached (not due)'
@@ -442,12 +438,19 @@ def refresh_one(name, old_row, c, force):
             meta = {**old, 'checked': time.time(), 'error': None,
                     'etag': headers.get('etag'), 'last_modified': headers.get('last-modified')}
             return name, payload, meta, f'identical body ({time.perf_counter()-t:.3f}s)'
-        payload_new, records, pub, basis, copyright_text = parse_snapshot(data, kind, headers, old, c)
+        payload_new, records, pub, basis, copyright_text = parse_snapshot(data, kind, headers)
         if payload and pub < old.get('published', 0):
             # Provider mirrors are not always in step. Never go back to an older
             # version, but the provider did answer, so the check succeeded.
             meta = {**old, 'checked': time.time(), 'error': None}
             return name, payload, meta, f'older copy served (published {timestamp(pub)}); kept newer snapshot ({time.perf_counter()-t:.3f}s)'
+        # A list that suddenly has a very different size is more likely broken
+        # than right, so keep the last good one until someone confirms it.
+        if old.get('records') and not accept_size:
+            ratio = records / old['records']
+            if not c['min_record_fraction'] <= ratio <= c['max_record_growth']:
+                raise ValueError(f'size changed from {old["records"]:,} to {records:,} records ({ratio:.2f}x); '
+                                 f'if this is right, run: refresh --accept-size {name}')
         meta = dict(checked=time.time(), published=pub, basis=basis, sha256=digest,
                     etag=headers.get('etag'), last_modified=headers.get('last-modified'),
                     records=records, bytes=len(data), copyright=copyright_text, error=None)
@@ -460,10 +463,10 @@ def refresh_one(name, old_row, c, force):
         return name, payload, meta, 'ERROR: ' + error
 
 
-def refresh_cache(conn, cache, c, force=False):
+def refresh_cache(conn, cache, c, force=False, accept_size=()):
     names, _ = selection(c)
     with ThreadPoolExecutor(max_workers=c['workers']) as pool:
-        jobs = [pool.submit(refresh_one, n, cache.get(n), c, force) for n in names]
+        jobs = [pool.submit(refresh_one, n, cache.get(n), c, force or n in accept_size, n in accept_size) for n in names]
         for job in jobs:
             n, payload, meta, message = job.result()
             log(f'{n}: {message}')
@@ -835,6 +838,8 @@ def main():
     p.add_argument('--apply', action='store_true', help='explicitly authorize kernel changes')
     p.add_argument('--dry-run', action='store_true', help='do not write cache or firewall')
     p.add_argument('--force', action='store_true', help='ignore polling intervals; use sparingly (Spamhaus >=1h)')
+    p.add_argument('--accept-size', action='append', choices=FEEDS, default=[], metavar='FEED',
+                   help='download FEED now and accept it even if its size changed a lot; can be repeated')
     p.add_argument('--rebuild', action='store_true', help='explicitly recreate owned table if schema changes; resets counters')
     p.add_argument('--json', action='store_true')
     p.add_argument('--export', type=Path, help='write a fresh-table transaction for review (no execution)')
@@ -847,12 +852,17 @@ def main():
         p.error('--rebuild requires refresh/sync --apply')
     if a.force and a.command != 'refresh':
         p.error('--force only applies to refresh')
+    if a.accept_size and a.command != 'refresh':
+        p.error('--accept-size only applies to refresh')
     if (a.command == 'test') != bool(a.address):
         p.error('test requires exactly one IP address; other commands do not')
     if a.command == 'disable' and not a.apply:
         p.error('disable requires --apply')
     path = (a.config or Path(__file__).with_name('blocklist-config.json')).resolve()
     c = config_load(path, a)
+    unused = set(a.accept_size) - set(selection(c)[0])
+    if unused:
+        p.error(f'profile {c["profile"]} does not use {", ".join(sorted(unused))}')
     if a.apply and (not sys.platform.startswith('linux') or os.geteuid() != 0):
         p.error('--apply requires root on Linux')
     if a.apply and a.command != 'disable' and not c['management_allowlist']:
@@ -876,7 +886,7 @@ def main():
                 log('table already absent')
             return 0
         if a.command == 'refresh':
-            refresh_cache(conn, cache, c, a.force)
+            refresh_cache(conn, cache, c, a.force, a.accept_size)
             cache = save_downloads(conn)
         total, sources, issues, safe = desired(cache, c)
         summary = report(total, sources, cache, c, issues, safe)

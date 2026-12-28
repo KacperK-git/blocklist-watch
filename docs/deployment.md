@@ -117,6 +117,22 @@ free -h
 
 A successful cache refresh is not proof of kernel synchronization. If a transaction fails, inspect the precise error, existing rules and kernel logs. Incremental synchronization normally leaves the existing set contents intact if an atomic batch fails; a post-commit verification failure requires inspecting the live table. Do not delete the cache or flush the ruleset to fix it. A stale but included feed is not a missing feed; distinguish upstream publication age from local download time.
 
+### A feed is rejected because its size changed
+
+If a list suddenly has less than `min_record_fraction` or more than `max_record_growth` times its previous number of records, the updater keeps the previous list and reports a failed download:
+
+```text
+blocklist_de: ERROR: size changed from 24,564 to 5,100 records (0.21x); if this is right, run: refresh --accept-size blocklist_de
+```
+
+This is usually a problem at the provider and goes away by itself. If the provider really changed the list, look at the download first, then accept it once:
+
+```bash
+sudo python3 /usr/local/blocklist-watch/blocklist-watch.py refresh --accept-size blocklist_de
+```
+
+The next scheduled run applies it to the firewall. The coverage limits still apply. Spamhaus feeds can only be checked once an hour, so for those the command may ask you to wait.
+
 ## Disable / rollback
 
 Disable scheduled jobs first, then remove only the owned table. This stops this project's protection; existing Docker and unrelated firewall tables are not intentionally modified.

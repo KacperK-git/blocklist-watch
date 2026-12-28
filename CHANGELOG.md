@@ -14,6 +14,7 @@
 - A download that is cut off is rejected instead of being accepted as a shorter list, and one that never finishes is stopped.
 - No kind of download error can end the run or affect other feeds any more.
 - A failed download no longer makes the whole run count as failed, which used to raise "No successful update in 75 minutes" although the firewall was fine.
+- `refresh --accept-size FEED` accepts a list whose size really changed a lot. Before, such a list was rejected on every attempt, even with `--force`. The error now shows both sizes and this command.
 
 ## 0.1.0 — initial public release candidate
 

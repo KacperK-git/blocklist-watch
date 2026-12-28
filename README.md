@@ -135,6 +135,7 @@ Run from the repo or installed directory (use `sudo` for kernel access or root-o
 | `python3 blocklist-watch.py refresh` | Fetch due feeds and update cache; no firewall changes |
 | `python3 blocklist-watch.py refresh --apply` | Refresh and synchronize kernel |
 | `python3 blocklist-watch.py refresh --dry-run` | Fetch/compute with an in-memory cache; no persistent cache or firewall writes |
+| `python3 blocklist-watch.py refresh --accept-size FEED` | Download one feed now and accept it even if its size changed a lot |
 | `python3 blocklist-watch.py status` | Cached coverage and feed status |
 | `python3 blocklist-watch.py sync` | Verify kernel coverage and expected rules |
 | `python3 blocklist-watch.py sync --apply` | Apply cached desired state without downloading |

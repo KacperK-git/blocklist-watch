@@ -60,7 +60,8 @@ def collect(base, heartbeat):
     except OSError as exc:
         errors.append(f'heartbeat: {exc}')
     try:
-        rc, d = json_command([sys.executable, str(base/'blocklist-watch.py'), 'sync', '--json'])
+        # This waits for a running update, so allow for one that is slow.
+        rc, d = json_command([sys.executable, str(base/'blocklist-watch.py'), 'sync', '--json'], 540)
         k = d['kernel']
         m['sync_exit_code'] = rc
         if 'error' in k:

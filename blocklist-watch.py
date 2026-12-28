@@ -24,7 +24,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+try:
+    import fcntl
+except ImportError:  # Windows, cache operations only
+    fcntl = None
 
 RAW = 'https://raw.githubusercontent.com/'
 WHITELIST = [
@@ -115,9 +119,12 @@ def nft_json_interval(value, version):
 
 
 def parse(text, kind):
-    """Parse once; retain all entries and the IPsum score >= 2 subset."""
-    nets = set()
-    corroborated = set()
+    """Parse once; return the merged address ranges of all entries and of the
+    IPsum score >= 2 subset. Network objects are far bigger than ranges, so
+    they are not kept.
+    """
+    entries = {4: [], 6: []}
+    corroborated = {4: [], 6: []}
     valid = invalid = 0
     samples, metadata = [], {}
     for lineno, line in enumerate(text.splitlines(), 1):
@@ -153,20 +160,22 @@ def parse(text, kind):
                     if score < 1 or n.prefixlen != n.max_prefixlen:
                         raise ValueError('invalid score or non-host IPsum entry')
                     if score >= 2:
-                        corroborated.add(n)
+                        corroborated[n.version].append((int(n.network_address),) * 2)
                 else:
                     if len(fields) != 1:
                         raise ValueError('expected one IP or CIDR')
                     n = network(fields[0])
             valid += 1
-            nets.add(n)
+            lo = int(n.network_address)
+            entries[n.version].append((lo, lo if n.prefixlen == n.max_prefixlen else int(n.broadcast_address)))
         except (ValueError, TypeError, OverflowError) as exc:
             invalid += 1
             if len(samples) < 5:
                 samples.append(f'line {lineno}: {line[:100]!r} ({exc})')
-    variants = {1: nets}
+    variants = {1: entries}
     if kind == 'ipsum':
         variants[2] = corroborated
+    variants = {score: {v: merge(ranges) for v, ranges in found.items()} for score, found in variants.items()}
     return variants, valid, invalid, samples, metadata
 
 
@@ -277,6 +286,25 @@ def exclusions(c):
 
 
 @contextmanager
+def only_run(c):
+    """Wait until no other run uses this state directory.
+
+    A run needs a lot of memory for a short time. Two at once, for example an
+    update and a health check, can bring a small server to a standstill.
+    """
+    if fcntl is None or not c['state_dir'].is_dir():
+        yield
+        return
+    with open(c['state_dir'] / 'lock', 'a') as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            log('waiting for another run to finish')
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
 def state_db(c, dry=False):
     """One writer for refresh/apply; SQLite transaction held over nft operation.
     Downloads are committed before that, see save_downloads().
@@ -323,11 +351,9 @@ def save_downloads(conn):
 
     Loading the lists into nftables is the slowest and most memory-hungry step.
     If it fails or the process is killed, the downloads must not be lost with it.
-    Another writer may get in between, so return the cache as it is now.
     """
     conn.commit()
     conn.execute('BEGIN IMMEDIATE')
-    return load_cache(conn)
 
 
 def event(conn, action, details):
@@ -395,11 +421,10 @@ def parse_snapshot(data, kind, headers):
     groups, valid, invalid, samples, meta = parse(text, kind)
     if invalid or not valid:
         raise ValueError(f'feed rejected: {valid} valid, {invalid} invalid; {samples[:2]}')
-    if any(n.prefixlen == 0 for n in groups[1]):
-        raise ValueError('feed contains /0')
+    if any(ranges == [(0, 2 ** (32 if v == 4 else 128) - 1)] for v, ranges in groups[1].items()):
+        raise ValueError('feed covers every address')
     # Keep the existing SQLite payload structure; score 3 is no longer generated.
-    variants = {str(score): encode_ranges({v: intervals(nets, v) for v in (4, 6)})
-                for score, nets in groups.items()}
+    variants = {str(score): encode_ranges(ranges) for score, ranges in groups.items()}
     stamp = published(meta)
     basis = 'embedded'
     if stamp is None and headers.get('last-modified'):
@@ -475,7 +500,11 @@ def refresh_cache(conn, cache, c, force=False, accept_size=()):
                 cache[n] = (payload, meta)
 
 
-def desired(cache, c):
+def desired(cache, c, address=None):
+    """Merge the cached lists. Return the merged ranges, a summary per included
+    feed (its coverage and whether it lists address), and the safety result.
+    Only one feed is decoded at a time to save memory.
+    """
     names, score = selection(c)
     allow = exclusions(c)
     total = {4: [], 6: []}
@@ -488,10 +517,14 @@ def desired(cache, c):
             continue
         # Retain validated data even when the feed is stale.
         ranges = decode_ranges(json.loads(payload)[str(score if n == 'ipsum' else 1)])
-        clean = {v: subtract(ranges[v], allow[v]) for v in (4, 6)}
-        sources[n] = clean
+        sources[n] = {'listed': False, 'coverage': {}}
         for v in (4, 6):
-            total[v] = merge(total[v] + clean[v])
+            clean = subtract(ranges.pop(v), allow[v])
+            before = count(total[v])
+            total[v] = merge(total[v] + clean)
+            sources[n]['coverage'][str(v)] = {'addresses': count(clean), 'intervals': len(clean), 'new_addresses': count(total[v]) - before}
+            if address is not None and address.version == v:
+                sources[n]['listed'] = contains(clean, address)
     # Missing initial snapshots and integrity/coverage failures still block
     # deployment. Age alone never excludes an already validated snapshot.
     safe = not missing and bool(sources)
@@ -612,6 +645,9 @@ def build_transaction(c, sets, current=None, rebuild=False, exact_elements=None)
     return '\n'.join(lines) + '\n' if lines else ''
 
 
+KERNEL_ERRORS = (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
+
+
 class NftablesManager:
     def __init__(self, c):
         self.c = c
@@ -619,17 +655,31 @@ class NftablesManager:
             raise RuntimeError('kernel operations require Linux')
 
     def run(self, args, data=None):
-        p = subprocess.run(['nft', *args], input=data, capture_output=True, text=True,
+        p = subprocess.run(['nft', *args], input=data, capture_output=True, text=True, env={**os.environ, 'LC_ALL': 'C'},
                            timeout=self.c['nft_timeout'], check=False)
         if p.returncode:
             raise RuntimeError(f'nft {" ".join(args)} failed: {p.stderr.strip()}')
         return p.stdout
 
-    def inspect(self):
-        tables = json.loads(self.run(['-j', 'list', 'tables']))['nftables']
-        if not any(x.get('table', {}).get('family') == 'inet' and x['table'].get('name') == TABLE for x in tables):
+    def listing(self):
+        """The live table as JSON text, or None if there is none.
+
+        With full sets nft needs about 150 MiB for this, whatever it prints. Call
+        it once, and while this process does not hold much itself.
+        """
+        try:
+            return self.run(['-j', 'list', 'table', 'inet', TABLE])
+        except RuntimeError as exc:
+            if 'No such file or directory' in str(exc):
+                return None
+            raise
+
+    def inspect(self, listing=None):
+        """Decode a listing, by default a new one. None means there is no table."""
+        listing = listing or self.listing()
+        if listing is None:
             return None
-        objs = json.loads(self.run(['-j', 'list', 'table', 'inet', TABLE]))['nftables']
+        objs = json.loads(listing)['nftables']
         table = next(x['table'] for x in objs if 'table' in x)
         # Older libnftables JSON versions omit table comments. Use the
         # versioned input rule comment as the portable ownership marker.
@@ -749,11 +799,63 @@ class NftablesManager:
         return {'check_seconds': checked, 'apply_seconds': time.perf_counter() - t, 'transaction_bytes': len(transaction.encode())}
 
 
+def fingerprint(ranges):
+    return hashlib.sha256(repr(ranges).encode()).hexdigest()
+
+
+def compare(manager, c, total, listing, apply=False, rebuild=False):
+    """Compare the desired lists with a listing of the live table.
+
+    Return the result for the report and, for apply, the transaction and the
+    fingerprint every set must have afterwards. Everything big is released on
+    return, before nft needs the memory.
+    """
+    objs = None if listing is None else manager.inspect(listing)
+    sets = hybrid_sets(total)
+    exact_elements = {}
+    rule_changes = [] if apply else None
+    current = None if objs is None else {} if rebuild else manager.normalize(objs, sets, exact_elements, rule_changes)
+    del objs
+    sets = hybrid_sets(total, exact_elements)
+    if not apply:
+        differences = None if current is None else {n: {'missing_addresses': count(subtract(s[2], current[n])), 'extra_addresses': count(subtract(current[n], s[2]))} for n, s in sets.items()}
+        in_sync = current is not None and all(current[n] == s[2] for n, s in sets.items())
+        return {'table_present': current is not None, 'in_sync': in_sync, 'differences': differences}, '', {}
+    transaction = ''.join(line + '\n' for line in rule_changes)
+    transaction += build_transaction(c, sets, current, rebuild=rebuild and current is not None, exact_elements=exact_elements)
+    if not transaction:
+        return {'action': 'unchanged; skipped transaction'}, '', {}
+    result = {'action': 'applied'}
+    if current is not None and not rebuild:
+        result['update_mode'] = 'incremental'
+        if rule_changes:
+            result['rule_changes'] = rule_changes
+        result['element_changes'] = {n: {'added_elements': len(added), 'removed_elements': len(removed)}
+                                     for n, (_, removed, added) in element_delta(sets, current, exact_elements).items()}
+        result['changes'] = {n: {'added_addresses': count(subtract(s[2], current[n])), 'removed_addresses': count(subtract(current[n], s[2]))} for n, s in sets.items()}
+    return result, transaction, {n: fingerprint(s[2]) for n, s in sets.items()}
+
+
+def verify(manager, expected):
+    """Check the live table after a commit, without the full desired lists.
+
+    The kernel resizes big sets in the background after a change. A listing made
+    meanwhile can miss elements, so look again before reporting a mismatch.
+    """
+    for delay in (1, 2, 4, 8, None):
+        live = manager.normalize(manager.inspect(), hybrid_sets({4: [], 6: []}))
+        if all(fingerprint(live[n]) == value for n, value in expected.items()):
+            return
+        if delay is None:
+            raise RuntimeError('post-apply coverage mismatch; inspect live table')
+        del live
+        time.sleep(delay)
+
+
 def report(total, sources, cache, c, issues, safe):
     names, score = selection(c)
     summary = {'profile': c['profile'], 'layout': 'hybrid', 'ipsum_min': score,
                'safe_to_apply': safe, 'issues': issues, 'warnings': [], 'feeds': {}, 'coverage': {}}
-    cumulative = {4: [], 6: []}
     for n in names:
         _, meta = cache.get(n, ('', {}))
         age = time.time() - meta['published'] if 'published' in meta else None
@@ -773,11 +875,7 @@ def report(total, sources, cache, c, issues, safe):
                 'timestamp_basis': meta.get('basis'), 'attribution': meta.get('copyright'),
                 'last_attempted': timestamp(max(meta.get('attempted', 0), meta.get('checked', 0))) if meta.get('attempted') or meta.get('checked') else None}
         if n in sources:
-            info['coverage'] = {}
-            for v in (4, 6):
-                merged = merge(cumulative[v] + sources[n][v])
-                info['coverage'][str(v)] = {'addresses': count(sources[n][v]), 'intervals': len(sources[n][v]), 'new_addresses': count(merged) - count(cumulative[v])}
-                cumulative[v] = merged
+            info['coverage'] = sources[n]['coverage']
         summary['feeds'][n] = info
     for v in (4, 6):
         singles = sum(a == b for a, b in total[v])
@@ -870,8 +968,8 @@ def main():
     # Read-only management commands must not accidentally create a DB.
     if a.command in ('status', 'test', 'history', 'stats', 'sync') and not a.apply and not (c['state_dir'] / 'blocklist-watch.db').exists():
         raise RuntimeError('cache not initialized; run refresh first')
-    with state_db(c, dry=a.dry_run or (a.command not in ('refresh', 'disable') and not a.apply)) as conn:
-        cache = load_cache(conn)
+    dry = a.dry_run or (a.command not in ('refresh', 'disable') and not a.apply)
+    with nullcontext() if a.command == 'history' else only_run(c), state_db(c, dry=dry) as conn:
         if a.command == 'history':
             rows = [{'time': timestamp(r['ts']), 'event': r['event'], 'details': json.loads(r['details'])} for r in conn.execute('SELECT * FROM history ORDER BY id DESC LIMIT 50')]
             print(json.dumps(rows, indent=2))
@@ -886,9 +984,20 @@ def main():
                 log('table already absent')
             return 0
         if a.command == 'refresh':
-            refresh_cache(conn, cache, c, a.force, a.accept_size)
-            cache = save_downloads(conn)
-        total, sources, issues, safe = desired(cache, c)
+            refresh_cache(conn, load_cache(conn), c, a.force, a.accept_size)
+            save_downloads(conn)
+        listing = kernel_error = None
+        if a.command in ('sync', 'stats') or a.apply:
+            try:
+                manager = NftablesManager(c)
+                listing = manager.listing()
+            except KERNEL_ERRORS as exc:
+                kernel_error = exc
+        cache = load_cache(conn)
+        address = ip.ip_address(a.address) if a.command == 'test' else None
+        if getattr(address, 'scope_id', None):
+            raise ValueError('scoped IP not supported')
+        total, sources, issues, safe = desired(cache, c, address)
         summary = report(total, sources, cache, c, issues, safe)
         if a.command == 'refresh':
             if not c['established_bypass']:
@@ -905,11 +1014,8 @@ def main():
                 out.write(build_transaction(c, hybrid_sets(total)))
             log(f'exported fresh-table transaction to {a.export}; not executed')
         if a.command == 'test':
-            address = ip.ip_address(a.address)
-            if getattr(address, 'scope_id', None):
-                raise ValueError('scoped IP not supported')
             result = {'ip': str(address), 'whitelisted': contains(exclusions(c)[address.version], address),
-                      'would_block': contains(total[address.version], address), 'matching_feeds': [n for n, s in sources.items() if contains(s[address.version], address)],
+                      'would_block': contains(total[address.version], address), 'matching_feeds': [n for n, s in sources.items() if s['listed']],
                       'safe_to_apply': safe, 'issues': issues, 'warnings': summary['warnings'], 'basis': 'cached desired state, not live firewall'}
             print(json.dumps(result, indent=2))
             return 0 if safe else 1
@@ -920,9 +1026,10 @@ def main():
                 show(summary, a.json)
                 return 1
             try:
-                manager = NftablesManager(c)
-                objs = manager.inspect()
+                if kernel_error:
+                    raise kernel_error
                 if a.command == 'stats':
+                    objs = None if listing is None else manager.inspect(listing)
                     counters = []
                     for obj in objs or []:
                         if 'rule' in obj:
@@ -932,39 +1039,14 @@ def main():
                                     counters.append({'chain': r['chain'], 'rule': r.get('comment'), **expr['counter']})
                     summary['kernel'] = {'table_present': objs is not None, 'rule_counters': counters}
                 else:
-                    sets = hybrid_sets(total)
-                    exact_elements = {}
-                    rule_changes = [] if a.apply else None
-                    current = None if objs is None else {} if a.rebuild else manager.normalize(objs, sets, exact_elements, rule_changes)
-                    sets = hybrid_sets(total, exact_elements)
+                    summary['kernel'], transaction, expected = compare(manager, c, total, listing, a.apply, a.rebuild)
+                    del cache, total, sources, listing
+                    if transaction:
+                        summary['kernel'].update(manager.apply(transaction))
+                        verify(manager, expected)
                     if a.apply:
-                        transaction = ''.join(line + '\n' for line in rule_changes)
-                        transaction += build_transaction(c, sets, current, rebuild=a.rebuild and objs is not None,
-                                                         exact_elements=exact_elements)
-                        if transaction:
-                            metrics = manager.apply(transaction)
-                            # Verify actual coverage after successful atomic commit.
-                            verified = manager.normalize(manager.inspect(), sets)
-                            if any(verified[n] != s[2] for n, s in sets.items()):
-                                raise RuntimeError('post-apply coverage mismatch; inspect live table')
-                            summary['kernel'] = {'action': 'applied', **metrics}
-                            if current is not None and not a.rebuild:
-                                summary['kernel']['update_mode'] = 'incremental'
-                                if rule_changes:
-                                    summary['kernel']['rule_changes'] = rule_changes
-                                summary['kernel']['element_changes'] = {
-                                    n: {'added_elements': len(added), 'removed_elements': len(removed)}
-                                    for n, (_, removed, added) in element_delta(sets, current, exact_elements).items()
-                                }
-                            if current and not a.rebuild:
-                                summary['kernel']['changes'] = {n: {'added_addresses': count(subtract(s[2], current[n])), 'removed_addresses': count(subtract(current[n], s[2]))} for n, s in sets.items()}
-                        else:
-                            summary['kernel'] = {'action': 'unchanged; skipped transaction'}
                         event(conn, 'sync', summary['kernel'])
-                    else:
-                        summary['kernel'] = {'table_present': current is not None, 'in_sync': current is not None and all(current[n] == s[2] for n, s in sets.items()),
-                                             'differences': None if current is None else {n: {'missing_addresses': count(subtract(s[2], current[n])), 'extra_addresses': count(subtract(current[n], s[2]))} for n, s in sets.items()}}
-            except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            except KERNEL_ERRORS as exc:
                 summary['kernel'] = {'error': str(exc)}
                 event(conn, 'kernel_error', summary['kernel'])
                 show(summary, a.json)

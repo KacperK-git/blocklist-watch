@@ -10,8 +10,9 @@ import json
 from pathlib import Path
 import sqlite3
 import tempfile
+import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location('watcher', Path(__file__).with_name('blocklist-watch.py'))
 w = importlib.util.module_from_spec(spec)
@@ -240,6 +241,50 @@ class FeedTests(unittest.TestCase):
                 config = json.loads(Path(__file__).with_name(name).read_text())
                 self.assertTrue(config['established_bypass'])
                 self.assertFalse(set(config) - set(w.DEFAULT))
+
+    def test_one_run_at_a_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = {'state_dir': Path(directory)}
+            entered, waiting = threading.Event(), threading.Event()
+
+            def second():
+                with w.only_run(config):
+                    entered.set()
+
+            thread = threading.Thread(target=second)
+            with patch.object(w, 'log', side_effect=lambda message: waiting.set()):
+                with w.only_run(config):
+                    thread.start()
+                    self.assertTrue(waiting.wait(5))
+                    self.assertFalse(entered.is_set())
+                self.assertTrue(entered.wait(5))
+                thread.join()
+        with w.only_run({'state_dir': Path(directory)}):
+            self.assertFalse(Path(directory).exists())
+
+    def test_incomplete_listing_is_checked_again(self):
+        sets = w.hybrid_sets({4: [(1, 1), (5, 5), (100, 200)], 6: []})
+        full = {name: s[2] for name, s in sets.items()}
+        expected = {name: w.fingerprint(ranges) for name, ranges in full.items()}
+        partial = {**full, 'blocked_hosts_v4': [(1, 1)]}
+        for listings, delays in [([full], []), ([partial, partial, full], [1, 2]), ([partial] * 5, None)]:
+            manager = Mock()
+            manager.normalize.side_effect = listings
+            with self.subTest(listings=len(listings)), patch.object(w.time, 'sleep') as sleep:
+                if delays is None:
+                    with self.assertRaisesRegex(RuntimeError, 'mismatch'):
+                        w.verify(manager, expected)
+                else:
+                    w.verify(manager, expected)
+                    self.assertEqual([call.args[0] for call in sleep.call_args_list], delays)
+
+    def test_missing_table_and_other_nft_errors(self):
+        manager = object.__new__(w.NftablesManager)
+        with patch.object(manager, 'run', side_effect=RuntimeError('nft failed: Error: No such file or directory')):
+            self.assertIsNone(manager.inspect())
+        with patch.object(manager, 'run', side_effect=RuntimeError('nft failed: Operation not permitted')):
+            with self.assertRaises(RuntimeError):
+                manager.inspect()
 
     def test_exclusions(self):
         allow = w.exclusions(w.DEFAULT)

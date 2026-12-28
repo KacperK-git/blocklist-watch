@@ -20,6 +20,9 @@
 - New `blocklist-restore.service` loads the firewall from the saved lists right after boot instead of after the first scheduled update. Install all units again and enable it.
 - Added the `.gitignore` the documentation already described, so that the local configuration, saved lists and benchmark results cannot be committed by accident.
 - Files always use Linux line endings, and the documentation covers running from a git clone.
+- About half the memory: an update with all lists due peaks at roughly 270 MiB instead of 560 MiB with the maximum profile, and a health check at 190 MiB instead of 290 MiB.
+- Only one run at a time. An update, a health check and a manual command wait for each other instead of adding up their memory use, which could bring a small server to a standstill.
+- After a large change the firewall is checked again for a few seconds before a mismatch is reported, because the kernel can list a set incompletely while it is still resizing it.
 
 ## 0.1.0 — initial public release candidate
 

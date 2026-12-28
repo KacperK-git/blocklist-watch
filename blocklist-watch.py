@@ -191,6 +191,7 @@ def published(meta):
 TABLE = 'blocklist_watch'
 OWNER = 'blocklist-watch managed v1'
 BYPASS_RULE = 'ct state { established, related } return'
+SMALL_RANGE = 8  # addresses; see hybrid_sets()
 PROFILES = {'standard': ([1, 2, 3], 2), 'extended': ([1, 2, 3], 1),
             'aggressive': ([1, 2, 3, 4], 2), 'maximum': ([1, 2, 3, 4], 1)}
 DEFAULT = dict(profile='standard', priority=-11,
@@ -476,12 +477,24 @@ def desired(cache, c):
     return total, sources, issues, safe
 
 
-def hybrid_sets(total):
-    """Separate singleton addresses from multi-address intervals by family."""
+def hybrid_sets(total, live=None):
+    """Split each family into a host set and a range set.
+
+    For every element removed from a range set, nft walks the whole set, which
+    made large updates take minutes. Ranges of up to SMALL_RANGE addresses are
+    therefore stored as single addresses. Small ranges that are already elements
+    of the live range sets (exact_elements from normalize) stay there until they
+    change, so an existing table is never converted in one long transaction.
+    """
     sets = {}
     for v in (4, 6):
-        sets[f'blocked_hosts_v{v}'] = (v, False, [r for r in total[v] if r[0] == r[1]])
-        sets[f'blocked_ranges_v{v}'] = (v, True, [r for r in total[v] if r[0] != r[1]])
+        kept = set((live or {}).get(f'blocked_ranges_v{v}', ()))
+        hosts, ranges = [], []
+        for r in total[v]:
+            single = r[0] == r[1] or (r[1] - r[0] < SMALL_RANGE and r not in kept)
+            (hosts if single else ranges).append(r)
+        sets[f'blocked_hosts_v{v}'] = (v, False, hosts)
+        sets[f'blocked_ranges_v{v}'] = (v, True, ranges)
     return sets
 
 
@@ -552,8 +565,8 @@ def build_transaction(c, sets, current=None, rebuild=False, exact_elements=None)
             lines.append(f'add chain inet {TABLE} {hook}_guard {{ type filter hook {hook} priority {c["priority"]}; policy accept; }}')
         for chain, expression, comment in rule_specs(c, sets):
             lines.append(f'add rule inet {TABLE} {chain} {expression} comment "{comment}"')
-        for name, (v, _, ranges) in sets.items():
-            lines.extend(add_elements(name, v, ranges))
+        for name, (v, interval, ranges) in sets.items():
+            lines.extend(add_elements(name, v, ranges if interval else host_elements(ranges)))
     else:
         if exact_elements is None:
             raise ValueError('incremental update requires inspected exact elements')
@@ -774,7 +787,7 @@ def show(summary, as_json):
             published_ago, checked_ago = (f'{x:.1f}h ago' if x is not None else 'unknown' for x in (info['age_hours'], info['check_age_hours']))
             print(f"  {name:13} published {published_ago:>11} | checked {checked_ago:>10} | {'included' if info['included'] else 'excluded'} | {info['records']} records" + (f" | {info['error']}" if info['error'] else ''))
         for v, info in summary['coverage'].items():
-            print(f"  IPv{v}: {info['addresses']:,} addresses | {info['intervals']:,} elements ({info['single_ips']:,} hosts, {info['multi_address_ranges']:,} ranges)")
+            print(f"  IPv{v}: {info['addresses']:,} addresses | {info['intervals']:,} entries ({info['single_ips']:,} single addresses, {info['multi_address_ranges']:,} ranges)")
         print('  Total logical elements:', f"{sum(x['intervals'] for x in summary['coverage'].values()):,}")
         print('  Safe to apply:', summary['safe_to_apply'])
         for issue in summary['issues']:
@@ -878,9 +891,10 @@ def main():
                     summary['kernel'] = {'table_present': objs is not None, 'rule_counters': counters}
                 else:
                     sets = hybrid_sets(total)
-                    exact_elements = {} if a.apply and not a.rebuild else None
+                    exact_elements = {}
                     rule_changes = [] if a.apply else None
                     current = None if objs is None else {} if a.rebuild else manager.normalize(objs, sets, exact_elements, rule_changes)
+                    sets = hybrid_sets(total, exact_elements)
                     if a.apply:
                         transaction = ''.join(line + '\n' for line in rule_changes)
                         transaction += build_transaction(c, sets, current, rebuild=a.rebuild and objs is not None,

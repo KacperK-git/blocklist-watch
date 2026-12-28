@@ -10,7 +10,7 @@ A lightweight, one-shot public IP threat-feed updater and nftables firewall mana
 - Conditional HTTPS downloads, independent polling intervals, a five-minute scheduling tolerance and SQLite last-known-good cache.
 - Strict feed parsing, record-count and coverage safeguards; valid stale snapshots are retained rather than expired automatically.
 - Exact address-range union and subtraction of built-in exclusions and configurable allowlists.
-- Four hybrid nftables sets: individual hosts and address intervals, separately for IPv4 and IPv6.
+- Four hybrid nftables sets: individual hosts (including ranges of up to 8 addresses) and larger address intervals, separately for IPv4 and IPv6.
 - Atomic incremental synchronization: only changed elements are added or removed; unchanged transactions are skipped. Normal updates do not flush sets or replace rules.
 - Silent `drop` rules, per-rule packet/byte counters, optional forwarding and established-connection bypass.
 - Dedicated `inet blocklist_watch` table with ownership and rule validation; no global ruleset flush.

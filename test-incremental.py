@@ -24,8 +24,22 @@ def contents(sets):
     return {n: list(t[2]) for n, t in sets.items()}
 
 
+def elements(sets):
+    """Elements as nftables stores them: host sets hold single addresses only."""
+    return {n: list(r) if interval else w.host_elements(r) for n, (_, interval, r) in sets.items()}
+
+
+def previous_layout(total):
+    """Layout before small ranges were stored as single addresses."""
+    sets = {}
+    for v in (4, 6):
+        sets[f'blocked_hosts_v{v}'] = (v, False, [r for r in total[v] if r[0] == r[1]])
+        sets[f'blocked_ranges_v{v}'] = (v, True, [r for r in total[v] if r[0] != r[1]])
+    return sets
+
+
 def check_plan(old, new):
-    raw = contents(old)
+    raw = elements(old)
     current = {n: w.merge(r) for n, r in raw.items()}
     tx = w.build_transaction(c, new, current, exact_elements=raw)
     live = {n: set(r) for n, r in raw.items()}
@@ -77,6 +91,7 @@ def native():
         raw = {}
         assert manager.normalize(manager.inspect(), expected, raw) == contents(expected)
         assert not w.build_transaction(c, expected, contents(expected), exact_elements=raw)
+        assert all(hi - lo >= w.SMALL_RANGE for name in raw for lo, hi in raw[name])
     print('PASS: native create, populated-set changes, reverse changes, verification and no-op')
     native_bypass(new)
 
@@ -116,6 +131,34 @@ def native_bypass(sets):
     print('PASS: native established_bypass switch in place, foreign rule refused')
 
 
+def native_layout():
+    """Update a table that still has the previous layout."""
+    manager = w.NftablesManager(c)
+    if manager.inspect() is not None:
+        manager.apply(f'delete table inet {w.TABLE}\n')
+    base = int(ipaddress.IPv4Address('11.0.0.0'))
+    kept, changed, large = (base, base+1), (base+10, base+12), (base+100, base+399)
+    total = {4: [kept, changed, large], 6: []}
+    manager.apply(w.build_transaction(c, previous_layout(total)))
+
+    def step(total):
+        live = {}
+        current = manager.normalize(manager.inspect(), w.hybrid_sets(total), live)
+        sets = w.hybrid_sets(total, live)
+        tx = w.build_transaction(c, sets, current, exact_elements=live)
+        if tx:
+            manager.apply(tx)
+        assert manager.normalize(manager.inspect(), sets) == contents(sets)
+        return tx, contents(sets)
+
+    assert not step(total)[0], 'an unchanged list must not trigger a conversion'
+    new, large = (base+10, base+13), (base+100, base+400)
+    tx, sets = step({4: [kept, new, large], 6: []})
+    assert sets['blocked_hosts_v4'] == [new] and sets['blocked_ranges_v4'] == [kept, large]
+    assert not step({4: [kept, new, large], 6: []})[0]
+    print('PASS: native update from the previous layout, no bulk conversion')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--native', action='store_true')
@@ -127,7 +170,18 @@ def main():
     rng = random.Random(20261211)
     for _ in range(1000):
         points = lambda: {v: rng.sample(range(1, 300), rng.randrange(0, 200)) for v in (4, 6)}
-        check_plan(sets_from_points(points()), sets_from_points(points()))
+        old, new = ({v: w.merge((x, x) for x in p[v]) for v in (4, 6)} for p in (points(), points()))
+        check_plan(w.hybrid_sets(old), w.hybrid_sets(new))
+        # A live table with the previous layout: small ranges that did not
+        # change stay in the range set, everything else uses the new layout.
+        before = previous_layout(old)
+        after = w.hybrid_sets(new, contents(before))
+        check_plan(before, after)
+        for v in (4, 6):
+            assert w.merge(after[f'blocked_hosts_v{v}'][2] + after[f'blocked_ranges_v{v}'][2]) == new[v]
+            small = {r for r in after[f'blocked_ranges_v{v}'][2] if r[1] - r[0] < w.SMALL_RANGE}
+            assert small <= set(before[f'blocked_ranges_v{v}'][2])
+        assert not check_plan(before, w.hybrid_sets(old, contents(before)))
     # Adjacent actual hosts due to external drift must be deleted as hosts,
     # never as an interval in a non-interval set.
     old = w.hybrid_sets({4: [], 6: []})
@@ -149,6 +203,7 @@ def main():
     print('PASS: 1,000 randomized old/new sets, split/merge/migration, empty and unchanged sets')
     if a.native:
         native()
+        native_layout()
 
 if __name__ == '__main__':
     main()

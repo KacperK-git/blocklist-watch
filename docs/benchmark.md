@@ -19,7 +19,7 @@ On a disposable Linux VM with nftables and network namespace support:
 sudo unshare --net -- python3 test-incremental.py --native
 ```
 
-This also creates and updates a small real nftables table inside a separate network namespace. It also switches `established_bypass` on and off in place. The native test checks the namespace and refuses a preexisting managed table. Do not invoke native mode outside a fresh isolated namespace. This checks transaction semantics, not large-scale memory or forwarding performance.
+This also creates and updates a small real nftables table inside a separate network namespace. It also switches `established_bypass` on and off in place and updates a table with the previous set layout. The native test checks the namespace and refuses a preexisting managed table. Do not invoke native mode outside a fresh isolated namespace. This checks transaction semantics, not large-scale memory or forwarding performance.
 
 ## Full staging benchmark
 

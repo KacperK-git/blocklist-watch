@@ -8,6 +8,7 @@ import ipaddress as ip
 import json
 import os
 import re
+import socket
 import sys
 import sqlite3
 import hashlib
@@ -19,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from contextlib import contextmanager
@@ -188,6 +190,7 @@ def published(meta):
 # narrowed to RFC1918, matching libpcap-watch. Additional trusted ranges go in config.
 TABLE = 'blocklist_watch'
 OWNER = 'blocklist-watch managed v1'
+BYPASS_RULE = 'ct state { established, related } return'
 PROFILES = {'standard': ([1, 2, 3], 2), 'extended': ([1, 2, 3], 1),
             'aggressive': ([1, 2, 3, 4], 2), 'maximum': ([1, 2, 3, 4], 1)}
 DEFAULT = dict(profile='standard', priority=-11,
@@ -478,7 +481,7 @@ def rule_specs(c, sets):
         chain = hook + '_guard'
         yield chain, 'iifname "lo" return', 'blw:owner:v1' if hook == 'input' else 'blw:loopback'
         if c['established_bypass']:
-            yield chain, 'ct state { established, related } return', 'blw:established'
+            yield chain, BYPASS_RULE, 'blw:established'
         for name, (v, _, _) in sets.items():
             family = 'ip' if v == 4 else 'ip6'
             yield chain, f'{family} saddr @{name} counter drop', f'blw:{name}'
@@ -580,7 +583,12 @@ class NftablesManager:
             raise RuntimeError('unexpected table comment or flags; refusing to touch it')
         return objs
 
-    def normalize(self, objs, sets, exact_elements=None):
+    def normalize(self, objs, sets, exact_elements=None, rule_changes=None):
+        """Validate the live schema and return the merged contents of each set.
+
+        exact_elements and rule_changes are optional outputs for apply. Without
+        rule_changes, any rule difference is an error.
+        """
         expected = set(sets)
         actual = {x['set']['name']: x['set'] for x in objs if 'set' in x}
         if set(actual) != expected:
@@ -615,6 +623,7 @@ class NftablesManager:
                 raise ValueError('chain hook, priority or policy differs')
         # Compare actual expressions as well as comments; ignore live counter values.
         actual_rules = {chain: [] for chain in chains}
+        handles = {chain: [] for chain in chains}
         for obj in objs:
             if 'rule' not in obj:
                 continue
@@ -630,13 +639,15 @@ class NftablesManager:
                 else:
                     expressions.append(expr)
             actual_rules[r['chain']].append((r.get('comment'), expressions))
+            handles[r['chain']].append(r['handle'])
+        # nft JSON uses an anonymous set for a multi-state match.
+        bypass = [{'match': {'op': 'in', 'left': {'ct': {'key': 'state'}}, 'right': {'set': ['established', 'related']}}}, {'return': None}]
         expected_rules = {chain: [] for chain in chains}
         for chain, _, comment in rule_specs(self.c, sets):
             if comment in ('blw:loopback', 'blw:owner:v1'):
                 expr = [{'match': {'op': '==', 'left': {'meta': {'key': 'iifname'}}, 'right': 'lo'}}, {'return': None}]
             elif comment == 'blw:established':
-                # nft JSON uses an anonymous set for a multi-state match.
-                expr = [{'match': {'op': 'in', 'left': {'ct': {'key': 'state'}}, 'right': {'set': ['established', 'related']}}}, {'return': None}]
+                expr = bypass
             else:
                 name = comment[4:]
                 v = sets[name][0]
@@ -653,8 +664,23 @@ class NftablesManager:
                 elif isinstance(comment, str) and comment.startswith('blw:blocked_'):
                     if m.get('op') == 'in':
                         m['op'] = '=='
-        if actual_rules != expected_rules:
-            raise ValueError('rule expressions differ from expected schema (or unsupported nft JSON version); review before rebuild')
+        changes = []
+        for chain, expected_chain in expected_rules.items():
+            rules = actual_rules[chain]
+            if rules == expected_chain:
+                continue
+            # Switching established_bypass only adds or removes the second rule
+            # of a chain. Do that in place: no set reload, and counters survive.
+            if self.c['established_bypass'] and rules == expected_chain[:1] + expected_chain[2:]:
+                changes.append(f'add rule inet {TABLE} {chain} handle {handles[chain][0]} {BYPASS_RULE} comment "blw:established"')
+            elif not self.c['established_bypass'] and rules[1:2] == [('blw:established', bypass)] and rules[:1] + rules[2:] == expected_chain:
+                changes.append(f'delete rule inet {TABLE} {chain} handle {handles[chain][1]}')
+            else:
+                raise ValueError('rule expressions differ from expected schema (or unsupported nft JSON version); review before rebuild')
+        if changes and rule_changes is None:
+            raise ValueError('established_bypass was changed in the configuration but not applied yet')
+        if changes:
+            rule_changes.extend(changes)
         return out
 
     def apply(self, transaction):
@@ -706,6 +732,24 @@ def contains(ranges, address):
     value = int(address)
     i = bisect_right(ranges, (value, 2**128)) - 1
     return i >= 0 and ranges[i][0] <= value <= ranges[i][1]
+
+
+def blocked_feed_servers(total, c):
+    """Warn when the lists cover the servers they are downloaded from.
+
+    Without established bypass their replies are dropped, and a list that blocks
+    its own source can no longer be updated to remove that block.
+    """
+    warnings = []
+    for host in sorted({urlsplit(FEEDS[n][0]).hostname for n in selection(c)[0]}):
+        try:
+            found = {ip.ip_address(a[4][0]) for a in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+        except OSError:
+            continue
+        blocked = sorted(str(x) for x in found if contains(total[x.version], x))
+        if blocked:
+            warnings.append(f'{host}: replies from {len(blocked)} of {len(found)} addresses are dropped ({", ".join(blocked)}); set established_bypass to true')
+    return warnings
 
 
 def show(summary, as_json):
@@ -781,6 +825,8 @@ def main():
             refresh_cache(conn, cache, c, a.force)
         total, sources, issues, safe = desired(cache, c)
         summary = report(total, sources, cache, c, issues, safe)
+        if a.command == 'refresh' and not c['established_bypass']:
+            summary['warnings'] += blocked_feed_servers(total, c)
         if a.export:
             if not safe:
                 log('export refused: safety checks failed')
@@ -819,10 +865,12 @@ def main():
                 else:
                     sets = hybrid_sets(total)
                     exact_elements = {} if a.apply and not a.rebuild else None
-                    current = None if objs is None else {} if a.rebuild else manager.normalize(objs, sets, exact_elements)
+                    rule_changes = [] if a.apply else None
+                    current = None if objs is None else {} if a.rebuild else manager.normalize(objs, sets, exact_elements, rule_changes)
                     if a.apply:
-                        transaction = build_transaction(c, sets, current, rebuild=a.rebuild and objs is not None,
-                                                        exact_elements=exact_elements)
+                        transaction = ''.join(line + '\n' for line in rule_changes)
+                        transaction += build_transaction(c, sets, current, rebuild=a.rebuild and objs is not None,
+                                                         exact_elements=exact_elements)
                         if transaction:
                             metrics = manager.apply(transaction)
                             # Verify actual coverage after successful atomic commit.
@@ -832,6 +880,8 @@ def main():
                             summary['kernel'] = {'action': 'applied', **metrics}
                             if current is not None and not a.rebuild:
                                 summary['kernel']['update_mode'] = 'incremental'
+                                if rule_changes:
+                                    summary['kernel']['rule_changes'] = rule_changes
                                 summary['kernel']['element_changes'] = {
                                     n: {'added_elements': len(added), 'removed_elements': len(removed)}
                                     for n, (_, removed, added) in element_delta(sets, current, exact_elements).items()

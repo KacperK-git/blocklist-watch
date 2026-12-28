@@ -98,6 +98,28 @@ class FeedTests(unittest.TestCase):
         self.assertTrue(all(f['stale'] for f in self.report(checked=NOW+3600)['feeds'].values()))
         self.assertTrue(all(f['stale'] for f in self.report(checked=None)['feeds'].values()))
 
+    def test_blocked_feed_servers(self):
+        addresses = {'raw.githubusercontent.com': ['11.0.0.1', '11.0.0.2', '2001:4860::1'], 'lists.blocklist.de': ['11.0.0.9']}
+
+        def resolve(host, port, **_):
+            if host not in addresses:
+                raise OSError('synthetic DNS failure')
+            return [(0, 0, 0, '', (address, port)) for address in addresses[host]]
+
+        total = {4: [(int(ipaddress.ip_address('11.0.0.2')),)*2], 6: []}
+        with patch.object(w.socket, 'getaddrinfo', side_effect=resolve):
+            warnings = w.blocked_feed_servers(total, w.DEFAULT)
+            self.assertEqual(w.blocked_feed_servers({4: [], 6: []}, w.DEFAULT), [])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('raw.githubusercontent.com: replies from 1 of 3 addresses are dropped (11.0.0.2)', warnings[0])
+
+    def test_shipped_configs_keep_established_bypass(self):
+        for name in ('blocklist-config.example.json', 'blocklist-config.maximum.json'):
+            with self.subTest(config=name):
+                config = json.loads(Path(__file__).with_name(name).read_text())
+                self.assertTrue(config['established_bypass'])
+                self.assertFalse(set(config) - set(w.DEFAULT))
+
     def test_exclusions(self):
         allow = w.exclusions(w.DEFAULT)
         for address in ['127.0.0.1','10.1.2.3','172.17.0.1','172.31.255.255','192.168.1.1','100.64.0.1','::1','fd00::1','fe80::1']:

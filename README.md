@@ -63,14 +63,14 @@ IPsum scores count appearances across source lists, not independent evidence. Fe
 
 ## Configuration
 
-Copy `blocklist-config.example.json` to `blocklist-config.json` next to the watcher; this local file is gitignored. The shipped example uses the watcher's conservative defaults (`standard`, input only, established bypass enabled, priority -11). `blocklist-config.maximum.json` reproduces the more aggressive configuration exercised on a VPS (`maximum`, priority -50, forward enabled, established bypass disabled). Review it before use; it is **not** the default installation.
+Copy `blocklist-config.example.json` to `blocklist-config.json` next to the watcher; this local file is gitignored. The shipped example uses the watcher's conservative defaults (`standard`, input only, established bypass enabled, priority -11). `blocklist-config.maximum.json` is a more aggressive configuration for a VPS (`maximum`, priority -50, forward enabled). Review it before use; it is **not** the default installation.
 
 | Key | Example default | Purpose |
 |---|---:|---|
 | `profile` | `standard` | Select feeds and IPsum threshold |
 | `priority` | `-11` | nftables base-chain hook priority; lower numbers run earlier |
 | `forward` | `false` | Also filter routed/forwarded packets (including many container paths) |
-| `established_bypass` | `true` | Return early for established/related connections in managed chains |
+| `established_bypass` | `true` | Let through packets of established/related connections, including replies to connections this host or its containers opened |
 | `whitelist_ips` | `[]` | Additional trusted IPs/CIDRs |
 | `management_allowlist` | `[]` | Optional trusted administration IPs/CIDRs; empty produces a warning |
 | `state_dir` | `blocklist-watch-state` | SQLite directory, relative to config or absolute |
@@ -84,6 +84,14 @@ Copy `blocklist-config.example.json` to `blocklist-config.json` next to the watc
 | `min_record_fraction` | `0.25` | Minimum accepted record-count fraction vs previous snapshot |
 
 Built-in exclusions include `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, CGNAT `100.64.0.0/10`, IPv4 link-local, IPv6 ULA/link-local/loopback and other selected special-use ranges. See `WHITELIST` and `exclusions()` for the exact list. The managed chains return for loopback-interface traffic. Ordinary RFC1918 Docker networks are covered; public-address container networks need explicit exclusions if trusted. Exclusions only affect this manager, not other firewall rules.
+
+### Established bypass
+
+Keep `established_bypass` enabled unless you have a specific reason not to. Listed addresses still cannot open connections to this host. With it disabled, replies are dropped too, so any wrongly listed site becomes unreachable from this host and its containers. This happens in practice: FireHOL level 3 has repeatedly listed addresses of `raw.githubusercontent.com`, which this project downloads feeds from. The updater logs a warning when a feed server is affected.
+
+With the bypass enabled, a connection that is already open when its address becomes listed stays open until it ends.
+
+The setting can be changed at any time. The next `refresh --apply` or `sync --apply` adds or removes one rule per chain in place, without reloading the sets or resetting counters; `--rebuild` is not needed.
 
 ## How it works
 

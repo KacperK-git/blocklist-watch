@@ -2,7 +2,7 @@
   "profile": "maximum",
   "priority": -50,
   "forward": true,
-  "established_bypass": false,
+  "established_bypass": true,
   "whitelist_ips": [],
   "management_allowlist": [],
   "state_dir": "blocklist-watch-state",

@@ -19,7 +19,7 @@ On a disposable Linux VM with nftables and network namespace support:
 sudo unshare --net -- python3 test-incremental.py --native
 ```
 
-This also creates and updates a small real nftables table inside a separate network namespace. The native test checks the namespace and refuses a preexisting managed table. Do not invoke native mode outside a fresh isolated namespace. This checks transaction semantics, not large-scale memory or forwarding performance.
+This also creates and updates a small real nftables table inside a separate network namespace. It also switches `established_bypass` on and off in place. The native test checks the namespace and refuses a preexisting managed table. Do not invoke native mode outside a fresh isolated namespace. This checks transaction semantics, not large-scale memory or forwarding performance.
 
 ## Full staging benchmark
 
@@ -45,7 +45,7 @@ Alternatively, install the official Ookla Speedtest CLI separately if its terms 
 sudo python3 blocklist-benchmark.py --watcher ./blocklist-watch.py --profile maximum --speedtest-server SERVER_ID --speedtest-repeats 3 --apply
 ```
 
-Each benchmark expects a clean baseline. Between separate runs, remove the owned staging table with `sudo python3 blocklist-watch.py disable --apply` or explicitly use `--reset-existing` on staging. Only choose one throughput tool per run. Use `--config blocklist-config.maximum.json` if you want to benchmark forwarding enabled and established bypass disabled (this also uses the specified config's state directory). Use `--help` for all options.
+Each benchmark expects a clean baseline. Between separate runs, remove the owned staging table with `sudo python3 blocklist-watch.py disable --apply` or explicitly use `--reset-existing` on staging. Only choose one throughput tool per run. Use `--config blocklist-config.maximum.json` if you want to benchmark with forwarding enabled (this also uses the specified config's state directory). To measure the set lookup for every packet, use a copy of it with `established_bypass` set to `false`. Use `--help` for all options.
 
 The benchmark captures wall time, host-wide CPU, available memory, slab, swap, interface counters, GNU time process peak RSS and optional throughput/latency tests. Output is written to a new `blocklist-bench-*` directory with `summary.txt`, `summary.json`, `samples.csv`, command logs and timing details. These directories are ignored by Git; do not publish raw results without reviewing for host identifiers, IP addresses and speedtest result URLs.
 

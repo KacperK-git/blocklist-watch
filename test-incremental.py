@@ -78,6 +78,42 @@ def native():
         assert manager.normalize(manager.inspect(), expected, raw) == contents(expected)
         assert not w.build_transaction(c, expected, contents(expected), exact_elements=raw)
     print('PASS: native create, populated-set changes, reverse changes, verification and no-op')
+    native_bypass(new)
+
+
+def native_bypass(sets):
+    """Switch established_bypass on and off on a live populated table."""
+    def rules():
+        objs = w.NftablesManager(c).inspect()
+        return [(x['rule']['chain'], x['rule']['comment']) for x in objs if 'rule' in x]
+
+    before = rules()
+    for enabled in (True, False):
+        manager = w.NftablesManager(dict(c, established_bypass=enabled))
+        try:
+            manager.normalize(manager.inspect(), sets)
+        except ValueError as exc:
+            assert 'not applied yet' in str(exc)
+        else:
+            raise AssertionError('pending switch must not look in sync')
+        changes = []
+        assert manager.normalize(manager.inspect(), sets, rule_changes=changes) == contents(sets)
+        assert len(changes) == 2, changes
+        manager.apply('\n'.join(changes) + '\n')
+        assert manager.normalize(manager.inspect(), sets) == contents(sets)
+        expected = [(chain, comment) for chain, _, comment in w.rule_specs(manager.c, sets)]
+        assert rules() == expected
+    assert rules() == before
+    # Any other rule difference must still be refused.
+    manager = w.NftablesManager(dict(c, established_bypass=True))
+    manager.run(['add', 'rule', 'inet', w.TABLE, 'input_guard', 'accept'])
+    try:
+        manager.normalize(manager.inspect(), sets, rule_changes=[])
+    except ValueError as exc:
+        assert 'review before rebuild' in str(exc)
+    else:
+        raise AssertionError('foreign rule must be refused')
+    print('PASS: native established_bypass switch in place, foreign rule refused')
 
 
 def main():

@@ -6,6 +6,9 @@
 - Conditional requests are used for every scheduled check again, including feeds published long ago.
 - An older version served by a provider is ignored instead of being treated as a failed download.
 - Metrics: `max_age_hours` is replaced by `check_age_hours` and `max_check_age_hours`. Update the watcher and the health collector together, then re-import the Zabbix template.
+- `blocklist-config.maximum.json` now enables `established_bypass`, so wrongly listed sites such as GitHub stay reachable from the host and its containers.
+- Changing `established_bypass` no longer needs `--rebuild`: the next apply updates the rule in place.
+- The updater warns when `established_bypass` is off and a list blocks one of the servers feeds are downloaded from.
 
 ## 0.1.0 — initial public release candidate
 

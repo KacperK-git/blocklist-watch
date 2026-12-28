@@ -6,7 +6,7 @@
 - Heartbeat: `/var/lib/blocklist-watch-monitor/last-success`
 - Collector: every 15 minutes; updater: every 30 minutes
 
-The heartbeat is touched by the updater service's `ExecStartPost` only after a successful watcher invocation. Collector success means the metrics file was published, not necessarily that firewall health is good.
+The heartbeat is touched by the updater service's `ExecStartPost` only after a run that finished with the firewall in sync. A failed download does not hold it back, because the cached list stays in use; it is reported per feed instead. Collector success means the metrics file was published, not necessarily that firewall health is good.
 
 ## Install the template
 

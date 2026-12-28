@@ -315,7 +315,8 @@ zabbix_export:
         name: 'Blocklist Watch: No successful update in 75 minutes'
         expression: now()-last(/Blocklist Watch by Zabbix agent/blocklist.last_success)>{$BLOCKLIST.UPDATE.MAXAGE}
         priority: HIGH
-        description: Successful updater heartbeat is too old.
+        description: The updater has not finished a run with the firewall in sync for too long. Failed downloads alone do
+          not cause this.
         tags:
         - tag: scope
           value: availability
@@ -547,7 +548,8 @@ zabbix_export:
         name: 'Blocklist Watch: Feed download failed'
         expression: last(/Blocklist Watch by Zabbix agent/blocklist.feeds.failed)>0
         priority: WARNING
-        description: One or more provider downloads failed. Cached protection may remain active.
+        description: The last download from one or more providers failed. The updater retries by itself and cached entries
+          remain active.
         tags:
         - tag: scope
           value: notice

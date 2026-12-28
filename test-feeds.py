@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Offline regression tests for provider timing, cache retention and exclusions."""
+import contextlib
 from email.utils import formatdate
 import http.client
 import importlib.util
@@ -151,17 +152,34 @@ class FeedTests(unittest.TestCase):
         self.assertTrue(all(f['stale'] for f in self.report(checked=NOW+3600)['feeds'].values()))
         self.assertTrue(all(f['stale'] for f in self.report(checked=None)['feeds'].values()))
 
-    def test_downloads_survive_a_later_crash(self):
-        snapshot = (json.dumps({'1': {'4': [], '6': []}}), {'published': NOW, 'checked': NOW, 'records': 1, 'error': None})
+    def refresh(self, directory, failed=(), missing=()):
+        """Run "refresh" in directory. Missing feeds failed and have no cached list."""
+        payload = json.dumps({score: {'4': [[184549377, 184549377]], '6': []} for score in ('1', '2')})
+        meta = {'published': NOW, 'checked': NOW, 'records': 1, 'error': None}
+
+        def refresh_one(name, *_):
+            if name in missing:
+                return name, '', {'error': 'synthetic failure', 'attempted': NOW}, 'ERROR'
+            return name, payload, {**meta, 'error': 'synthetic failure' if name in failed else None}, 'synthetic'
+
+        config = Path(directory, 'config.json')
+        config.write_text(json.dumps({'state_dir': 'state'}))
+        with patch.object(w.sys, 'argv', ['blocklist-watch.py', 'refresh', '--config', str(config)]), \
+                patch.object(w, 'refresh_one', side_effect=refresh_one), patch.object(w, 'log'), \
+                contextlib.redirect_stdout(io.StringIO()):
+            return w.main()
+
+    def test_exit_code_ignores_failed_downloads(self):
         with tempfile.TemporaryDirectory() as directory:
-            config = Path(directory, 'config.json')
-            config.write_text(json.dumps({'state_dir': 'state'}))
+            self.assertEqual(self.refresh(directory), 0)
+            self.assertEqual(self.refresh(directory, failed=['spamhaus4']), 0)
+            self.assertEqual(self.refresh(directory, missing=['spamhaus4']), 1)
+
+    def test_downloads_survive_a_later_crash(self):
+        with tempfile.TemporaryDirectory() as directory:
             # MemoryError is not handled anywhere, so it ends the run like a crash.
-            with patch.object(w.sys, 'argv', ['blocklist-watch.py', 'refresh', '--config', str(config)]), \
-                    patch.object(w, 'refresh_one', side_effect=lambda name, *_: (name, *snapshot, 'updated')), \
-                    patch.object(w, 'log'), patch.object(w, 'desired', side_effect=MemoryError):
-                with self.assertRaises(MemoryError):
-                    w.main()
+            with patch.object(w, 'desired', side_effect=MemoryError), self.assertRaises(MemoryError):
+                self.refresh(directory)
             db = sqlite3.connect(Path(directory, 'state', 'blocklist-watch.db'))
             saved = {name for name, in db.execute('SELECT name FROM feeds')}
             db.close()

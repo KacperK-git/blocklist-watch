@@ -124,7 +124,7 @@ A feed is **stale** when it has gone too long without a successful check, which 
 | IPsum | 24h | 50h |
 | Blocklist.de | 30m | 6h |
 
-The five-minute tolerance prevents an otherwise due download from missing an entire timer cycle. A separate one-hour minimum for Spamhaus applies even to forced requests. Failed feeds are retried on later invocations, subject to this minimum. These are local scheduling choices, not promises of upstream publication frequency.
+The five-minute tolerance prevents an otherwise due download from missing an entire timer cycle. A separate one-hour minimum for Spamhaus applies even to forced requests. Failed feeds are retried on later invocations, subject to this minimum; the cached list stays in use meanwhile. These are local scheduling choices, not promises of upstream publication frequency.
 
 ## Commands
 
@@ -142,6 +142,8 @@ Run from the repo or installed directory (use `sudo` for kernel access or root-o
 | `python3 blocklist-watch.py stats` | Read live rule counters |
 | `python3 blocklist-watch.py history` | Recent cache and kernel events |
 | `python3 blocklist-watch.py disable --apply` | Remove the owned table only |
+
+The exit status is 0 when the command finished, all lists are available and pass the safety checks, and the firewall (if checked or changed) matches them. A failed download alone does not change it: failures are reported per feed.
 
 `--config PATH` selects another configuration. `--profile NAME` overrides the profile for one run. `--json` produces machine-readable watcher output. `refresh --force` bypasses normal polling intervals, except the Spamhaus minimum. `status --export FILE` exports a fresh-table transaction to a new file without executing it (not an incremental transaction). `sync --apply --rebuild` explicitly recreates the owned table, resets counters and is only for reviewed schema changes; it is not routine maintenance. Keep systemd services stopped while changing hook structure or running manual rebuilds.
 

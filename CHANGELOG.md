@@ -13,6 +13,7 @@
 - Much faster large updates: new ranges of up to 8 addresses are stored as single addresses, because nft is slow at removing ranges. Existing small ranges are converted when they change, or all at once when the table is next created, for example after a reboot.
 - A download that is cut off is rejected instead of being accepted as a shorter list, and one that never finishes is stopped.
 - No kind of download error can end the run or affect other feeds any more.
+- A failed download no longer makes the whole run count as failed, which used to raise "No successful update in 75 minutes" although the firewall was fine.
 
 ## 0.1.0 — initial public release candidate
 

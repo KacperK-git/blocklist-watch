@@ -27,7 +27,7 @@ def systemd(unit, properties):
 
 def json_command(args, timeout=180):
     rc, out, err = run(args, timeout)
-    # sync returns 1 for a real mismatch or a degraded feed; retain its JSON.
+    # sync returns 1 for a mismatch or unsafe lists; retain its JSON.
     try:
         data = json.loads(out)
         if not isinstance(data, dict):

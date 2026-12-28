@@ -960,7 +960,9 @@ def main():
         if a.command == 'refresh':
             event(conn, 'refresh', {'profile': c['profile'], 'coverage': summary['coverage'], 'issues': issues, 'warnings': summary['warnings']})
         show(summary, a.json)
-        healthy = safe and not any(info['error'] for info in summary['feeds'].values())
+        # The exit code is about this program and the firewall. A failed download
+        # is reported per feed and must not make a working updater look dead.
+        healthy = safe
         if a.command == 'sync' and not a.apply:
             healthy = healthy and summary['kernel']['in_sync']
         return 0 if healthy else 1

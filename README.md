@@ -157,7 +157,7 @@ The exit status is 0 when the command finished, all lists are available and pass
 
 ## Limitations
 
-Public reputation feeds are advisory and may block legitimate services. Coverage counts measure addresses represented by the sets, not unique active attackers; IPv6 counts can be extremely large. Incremental updates avoid the full-set flush that caused kernel atomic allocation failures during testing, but large updates can still fail under memory pressure. Check monitoring, keep recovery access, and provision adequate memory. Protection is restored by the scheduled updater after boot, not by a persistent nftables ruleset export; unrelated firewall rules should provide baseline protection. Do not edit the managed table directly or flush the whole ruleset to reload it. There is no guarantee of compatibility with every kernel, distro or nftables JSON schema. The benchmark is not a line-rate packet-processing test.
+Public reputation feeds are advisory and may block legitimate services. Coverage counts measure addresses represented by the sets, not unique active attackers; IPv6 counts can be extremely large. Incremental updates avoid the full-set flush that caused kernel atomic allocation failures during testing, but large updates can still fail under memory pressure. Check monitoring, keep recovery access, and provision adequate memory. Protection is restored from the saved lists shortly after boot, not by a persistent nftables ruleset export; unrelated firewall rules should provide baseline protection. Do not edit the managed table directly or flush the whole ruleset to reload it. There is no guarantee of compatibility with every kernel, distro or nftables JSON schema. The benchmark is not a line-rate packet-processing test.
 
 ## License
 

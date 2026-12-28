@@ -1,0 +1,19 @@
+[Unit]
+Description=Blocklist Watch - Restore Firewall After Boot
+# Loads the saved lists, so it needs neither network nor downloads. It does not
+# hold up the network either: a slow or failed start must not lock you out.
+After=nftables.service
+# Nothing to restore before the first refresh. Adjust if you changed state_dir.
+ConditionPathExists=/usr/local/blocklist-watch/blocklist-watch-state/blocklist-watch.db
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+WorkingDirectory=/usr/local/blocklist-watch
+ExecStart=/usr/bin/python3 /usr/local/blocklist-watch/blocklist-watch.py sync --apply
+TimeoutStartSec=600
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

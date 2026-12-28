@@ -59,13 +59,14 @@ if getent group zabbix >/dev/null; then
 else
     sudo install -d -o root -g root -m 2750 /var/lib/blocklist-watch-monitor
 fi
-sudo install -o root -g root -m 0644 systemd/blocklist-watch.service systemd/blocklist-watch.timer systemd/blocklist-health.service systemd/blocklist-health.timer /etc/systemd/system/
+sudo install -o root -g root -m 0644 systemd/blocklist-*.service systemd/blocklist-*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemd-analyze verify /etc/systemd/system/blocklist-watch.service /etc/systemd/system/blocklist-watch.timer /etc/systemd/system/blocklist-health.service /etc/systemd/system/blocklist-health.timer
+sudo systemd-analyze verify /etc/systemd/system/blocklist-*.service /etc/systemd/system/blocklist-*.timer
 sudo systemctl start blocklist-watch.service
 sudo systemctl enable --now blocklist-watch.timer
 sudo systemctl start blocklist-health.service
 sudo systemctl enable --now blocklist-health.timer
+sudo systemctl enable blocklist-restore.service
 ```
 
 Run the commands in order and stop if a start or verification fails. Check:
@@ -77,10 +78,13 @@ sudo jq '{health, updater, kernel, feeds: {failed: .feeds.failed, stale: .feeds.
 
 | Unit | Schedule |
 |---|---|
+| `blocklist-restore.service` | Once at boot, from the saved lists |
 | `blocklist-watch.timer` | Every 30 minutes at :00/:30; boot activation after 2 minutes |
 | `blocklist-health.timer` | Every 15 minutes at :05/:20/:35/:50; boot activation after 5 minutes |
 
-Timers are persistent and may activate earlier if a missed calendar event is eligible. Successful oneshot services normally return to `inactive (dead)`. A timer should be `active (waiting)` between invocations. The firewall is not persisted by these units; after a reboot the updater restores it from cache and available feeds. Keep an independent baseline firewall.
+Timers are persistent and may activate earlier if a missed calendar event is eligible. Successful oneshot services normally return to `inactive (dead)`. A timer should be `active (waiting)` between invocations.
+
+After a reboot, `blocklist-restore.service` loads the firewall from the saved lists. It waits for neither the network nor downloads, but it does not hold up the network either, so there is a short time without the blocklists while the system starts. The updater and the collector wait until it has finished. If it fails, the scheduled updater restores the firewall instead. Keep an independent baseline firewall. The unit expects the default `state_dir`; adjust its `ConditionPathExists` if you changed that.
 
 ## Upgrade an existing installation
 
@@ -102,7 +106,7 @@ sudo python3 /usr/local/blocklist-watch/blocklist-watch.py sync --apply
 sudo python3 /usr/local/blocklist-watch/blocklist-watch.py sync --json | jq .kernel
 ```
 
-After verifying `in_sync: true`, restart the updater, timers and collector as above. If you also changed systemd units, install them and run `daemon-reload` and `systemd-analyze verify` first. The current repository's units are unchanged from the production package. Do not use `--rebuild` unless the actual schema is intentionally changing and you have reviewed the effects.
+After verifying `in_sync: true`, restart the updater, timers and collector as above. If systemd units changed or were added (see the [changelog](../CHANGELOG.md)), install them and run `daemon-reload` and `systemd-analyze verify` first, and enable new ones as above. Do not use `--rebuild` unless the actual schema is intentionally changing and you have reviewed the effects.
 
 ## Diagnostics
 
@@ -138,10 +142,10 @@ The next scheduled run applies it to the firewall. The coverage limits still app
 Disable scheduled jobs first, then remove only the owned table. This stops this project's protection; existing Docker and unrelated firewall tables are not intentionally modified.
 
 ```bash
-sudo systemctl disable --now blocklist-watch.timer blocklist-health.timer
+sudo systemctl disable --now blocklist-watch.timer blocklist-health.timer blocklist-restore.service
 sudo systemctl stop blocklist-watch.service blocklist-health.service
 sudo python3 /usr/local/blocklist-watch/blocklist-watch.py disable --apply
 sudo nft list tables
 ```
 
-Retain config/state for possible reuse. If uninstalling completely, remove the four specific systemd unit files, run `sudo systemctl daemon-reload`, and remove the installation and monitoring directories only after reviewing their contents and backing up any data you want to keep. Unlink the Zabbix template separately if no longer needed.
+Retain config/state for possible reuse. If uninstalling completely, remove the five specific systemd unit files, run `sudo systemctl daemon-reload`, and remove the installation and monitoring directories only after reviewing their contents and backing up any data you want to keep. Unlink the Zabbix template separately if no longer needed.

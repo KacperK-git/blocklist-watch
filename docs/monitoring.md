@@ -70,4 +70,4 @@ Neither removes validated addresses.
 
 With no updater currently running, stop only `blocklist-watch.timer`, run the health collector and confirm `updater.timer_active` becomes 0. Wait for Zabbix to register the problem, then restart the timer and collector. The firewall remains installed throughout. Do not stop or delete the firewall solely to test alerts.
 
-If using an existing systemd discovery template, exclude these two oneshot services from always-running daemon checks if necessary. Their normal idle state is inactive; the dedicated metrics track success and schedule instead.
+If using an existing systemd discovery template, exclude these oneshot services from always-running daemon checks if necessary. Their normal idle state is inactive; the dedicated metrics track success and schedule instead.

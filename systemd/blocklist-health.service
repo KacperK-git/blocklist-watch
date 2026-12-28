@@ -1,6 +1,6 @@
 [Unit]
 Description=Blocklist Watch - Health and Zabbix Metrics
-After=blocklist-watch.service
+After=blocklist-restore.service blocklist-watch.service
 
 [Service]
 Type=oneshot

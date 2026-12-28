@@ -1,7 +1,7 @@
 [Unit]
 Description=Blocklist Watch - Public Threat Intelligence
 Wants=network-online.target
-After=network-online.target nftables.service
+After=network-online.target nftables.service blocklist-restore.service
 
 [Service]
 Type=oneshot
